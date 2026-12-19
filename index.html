@@ -1,0 +1,589 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Scull3D — Concept2 PM3 3D Rowing Simulator, Regatta &amp; Erg Trainer</title>
+    <meta
+      name="description"
+      content="Real-time 3D single scull rowing game and 20-programme erg trainer powered by Concept2 PM3 USB HID + Heart Rate Monitor telemetry, tuned for Windows 10 DirectX 11, Ryzen 9 3900X, and NVIDIA GTX 1650."
+    />
+    <link rel="icon" type="image/png" href="./logo.png" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;600;700&display=swap"
+      rel="stylesheet"
+    />
+  </head>
+  <body>
+    <div id="app">
+      <div id="canvas-container" aria-label="3D Rowing Course Canvas"></div>
+
+      <!-- Countdown Banner -->
+      <div id="countdown-overlay" class="countdown-overlay hidden" aria-live="assertive">
+        <span id="countdown-text">5</span>
+        <span id="countdown-subtitle" class="countdown-subtitle">GET STRAPPED IN &amp; HANDS ON THE HANDLE</span>
+        <button id="btn-skip-countdown" class="btn-secondary btn-sm countdown-skip-btn">Start Now</button>
+      </div>
+
+      <!-- Live Coxswain / Coach Radio Callout -->
+      <div id="coxswain-banner" class="coxswain-banner hidden" aria-live="polite">
+        <span class="cox-tag">COX</span>
+        <span id="coxswain-text">Sit ready on the stake boat...</span>
+      </div>
+
+      <!-- Sympathetic Crash Recovery Banner -->
+      <div id="crash-recovery-toast" class="crash-toast hidden" role="alert">
+        <div class="crash-toast-body">
+          <strong id="crash-toast-title">Recovered Safely</strong>
+          <p id="crash-toast-msg">A hiccup was caught and logged locally &amp; to Google Drive.</p>
+        </div>
+        <div class="crash-toast-actions">
+          <button id="btn-crash-dl" class="btn-secondary btn-sm">Download Log</button>
+          <button id="btn-crash-dismiss" class="btn-ghost btn-sm">Dismiss</button>
+        </div>
+      </div>
+
+      <!-- Top HUD Bar -->
+      <header id="hud-top" class="hud-top hidden">
+        <div class="hud-top-left">
+          <div class="hud-top-badges">
+            <div id="hud-source-badge" class="source-badge">
+              <span class="status-dot"></span>
+              <span id="hud-source-label">PM3 Disconnected</span>
+              <span id="hud-poll-rate" class="poll-tag">0 Hz</span>
+            </div>
+            <button id="btn-hud-history" class="hud-btn" title="Rower Profile & Training History (H)">
+              <strong id="hud-active-user">Rower 1</strong> · Log
+            </button>
+          </div>
+
+          <!-- Competition Race Radar -->
+          <div id="race-radar-panel" class="radar-panel hidden">
+            <div class="radar-header">
+              <span id="hud-rank-label" class="rank-pill">1st / 4</span>
+              <span id="hud-remaining-label" class="remaining-label">2,000 m to go</span>
+            </div>
+            <div id="radar-lanes" class="radar-lanes"></div>
+          </div>
+
+          <!-- Training Programme Live Block Card -->
+          <div id="training-hud-panel" class="training-hud-panel hidden">
+            <div class="training-hud-top">
+              <span id="tr-code-badge" class="tr-code-badge">B1</span>
+              <span id="tr-prog-name" class="tr-prog-name">First 10 Minutes</span>
+              <span id="tr-block-count" class="tr-block-count">1 / 3</span>
+            </div>
+            <div class="training-hud-block">
+              <strong id="tr-block-label">Steady Rhythm</strong>
+              <span id="tr-block-rem" class="tr-rem">5:00 left</span>
+            </div>
+            <div class="tr-progress-track">
+              <div id="tr-progress-fill" class="tr-progress-fill" style="width: 0%"></div>
+            </div>
+            <div class="tr-targets-row">
+              <span id="tr-target-spm" class="tr-chip">Rate: 18–21 s/m</span>
+              <span id="tr-target-hr" class="tr-chip">HR: Z2</span>
+              <span id="tr-target-split" class="tr-chip">Pace: 2:18</span>
+            </div>
+            <p id="tr-cue-text" class="tr-cue-text">
+              Legs push first, hang off the handle with loose shoulders.
+            </p>
+          </div>
+        </div>
+
+        <div class="hud-top-right">
+          <button id="btn-camera" class="hud-btn" title="Switch Camera View (C)">
+            Cam: <strong id="hud-camera-label">Chase</strong>
+          </button>
+          <button id="btn-audio" class="hud-btn" title="Toggle Scull Audio (M)">
+            Audio: <strong id="hud-audio-label">Off</strong>
+          </button>
+          <button id="btn-voice" class="hud-btn" title="Toggle Coxswain Voice (V)">
+            Cox: <strong id="hud-voice-label">On</strong>
+          </button>
+          <button id="btn-diag" class="hud-btn" title="Open Concept2 PM3 USB & DX11 Inspector (D)">
+            PM3 &amp; GPU
+          </button>
+          <button id="btn-save-end" class="hud-btn" title="Finish & Save Session to Rower Log">
+            Save Row
+          </button>
+          <div id="hud-perf-badge" class="perf-badge" title="Live Render Performance">
+            <span id="hud-fps">60 FPS</span>
+            <span class="sep">·</span>
+            <span id="hud-framems">16.6 ms</span>
+          </div>
+          <button id="btn-menu" class="hud-btn hud-btn-accent" title="Pause / Setup (Esc)">
+            Setup
+          </button>
+        </div>
+      </header>
+
+      <!-- Two-Row Bottom Telemetry HUD -->
+      <section id="hud-bottom" class="hud-bottom hidden" aria-label="Rowing Telemetry">
+        <div class="telemetry-stack">
+          <!-- Row 1: Primary Numeric Metrics + Distance Rowed / Distance To Go -->
+          <div class="telemetry-row-metrics">
+            <div class="metric-cell metric-hero">
+              <span class="metric-label">SPLIT / 500M</span>
+              <span id="val-split" class="metric-value">--:--.-</span>
+            </div>
+
+            <div class="metric-cell">
+              <span class="metric-label">POWER</span>
+              <span class="metric-value"><span id="val-watts">0</span><small>W</small></span>
+            </div>
+
+            <div class="metric-cell">
+              <span class="metric-label">STROKE RATE</span>
+              <span class="metric-value"><span id="val-spm">0</span><small>s/m</small></span>
+            </div>
+
+            <div class="metric-cell metric-hr">
+              <div class="hr-header">
+                <span class="metric-label">HEART RATE</span>
+                <span id="val-hr-zone" class="hr-zone-pill">NO HRM</span>
+              </div>
+              <span class="metric-value hr-value-row">
+                <span id="hr-heart-icon" class="hr-heart" aria-hidden="true">♥</span>
+                <span id="val-hr">--</span><small>bpm</small>
+              </span>
+            </div>
+
+            <div class="metric-cell">
+              <span class="metric-label">TIME</span>
+              <span id="val-time" class="metric-value">0:00.0</span>
+            </div>
+
+            <div class="metric-cell metric-compact">
+              <span class="metric-label">DRAG</span>
+              <span id="val-drag" class="metric-value">120</span>
+            </div>
+
+            <!-- Distance Rowed / Distance To Go (in the space freed by moving Force Curve below) -->
+            <div class="metric-cell metric-dist-pair">
+              <div class="dist-pair-col">
+                <span class="metric-label">DIST ROWED</span>
+                <span class="metric-value"><span id="val-dist-rowed">0</span><small>m</small></span>
+              </div>
+              <div class="dist-pair-divider"></div>
+              <div class="dist-pair-col">
+                <span class="metric-label">DIST TO GO</span>
+                <span class="metric-value dist-togo-val"><span id="val-dist-togo">2,000</span><small id="val-dist-togo-unit">m</small></span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Row 2: Force Curve + Heart Rate Graph (5m) + 5-Min Split History Graph -->
+          <div class="telemetry-row-graphs">
+            <div class="graph-cell">
+              <div class="graph-header">
+                <span class="metric-label">FORCE CURVE</span>
+                <span id="val-stroke-state" class="stroke-state-tag">IDLE</span>
+              </div>
+              <canvas id="force-curve-canvas" width="320" height="52"></canvas>
+            </div>
+
+            <div class="graph-cell">
+              <div class="graph-header">
+                <span class="metric-label">HEART RATE GRAPH (5 MIN)</span>
+                <span id="val-hr-graph-meta" class="graph-meta-tag">-- bpm</span>
+              </div>
+              <canvas id="hr-graph-canvas" width="320" height="52"></canvas>
+            </div>
+
+            <div class="graph-cell">
+              <div class="graph-header">
+                <span class="metric-label">5-MIN SPLIT HISTORY</span>
+                <span id="val-split-graph-meta" class="graph-meta-tag">AVG --:--.-</span>
+              </div>
+              <canvas id="split-graph-canvas" width="320" height="52"></canvas>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- PM3 USB & DirectX GPU Diagnostics Drawer -->
+      <aside id="diag-drawer" class="diag-drawer hidden" aria-label="Concept2 PM3 USB & GPU Diagnostics">
+        <div class="drawer-header">
+          <div>
+            <h2>Concept2 PM3 &amp; DX11 Diagnostics</h2>
+            <p id="diag-device-info" class="drawer-sub">Waiting for Concept2 PM3 USB</p>
+          </div>
+          <button id="btn-close-diag" class="icon-close" aria-label="Close diagnostics">×</button>
+        </div>
+
+        <div class="drawer-actions">
+          <button id="btn-diag-webhid" class="btn-primary btn-sm">Connect PM3 USB (WebHID)</button>
+          <button id="btn-diag-ws" class="btn-secondary btn-sm">Connect Bridge (ws:8765)</button>
+          <button id="btn-diag-reset" class="btn-secondary btn-sm">Reset PM3 Workout</button>
+        </div>
+
+        <div class="diag-meta">
+          <div><span>Protocol</span><strong>CSAFE / HID (0x17A4)</strong></div>
+          <div><span>Poll Rate</span><strong id="diag-poll-hz">0 Hz</strong></div>
+          <div><span>HRM Receiver</span><strong id="diag-hrm-state">NO HRM</strong></div>
+          <div><span>Firmware</span><strong id="diag-firmware">--</strong></div>
+          <div class="diag-span-2">
+            <span>GPU / DirectX Backend</span>
+            <strong id="diag-gpu-renderer">Detecting WebGL2...</strong>
+          </div>
+          <div><span>Draw Calls / Tris</span><strong id="diag-draw-stats">--</strong></div>
+          <div><span>Active Pixel Ratio</span><strong id="diag-dpr">1.00x</strong></div>
+        </div>
+
+        <div class="diag-log-header">
+          <span>Live CSAFE Packet Stream</span>
+          <div style="display:flex;gap:10px;align-items:center;">
+            <button id="btn-copy-log" class="btn-link">Copy Log</button>
+            <button id="btn-clear-log" class="btn-link">Clear</button>
+          </div>
+        </div>
+        <div id="diag-log" class="diag-log"></div>
+      </aside>
+
+      <!-- Main Launcher / Setup Modal -->
+      <main id="launcher-modal" class="modal-backdrop">
+        <div class="launcher-card">
+          <div class="launcher-head">
+            <div class="brand-lockup">
+              <img src="./logo.png" alt="Scull3D Logo" class="brand-logo" width="52" height="52" />
+              <div>
+                <p class="eyebrow">SCULL3D v1.1 · CONCEPT2 PM3/PM4/PM5 USB + HRM · WINDOWS 10 DX11</p>
+                <h1>Scull3D Regatta &amp; Erg Trainer</h1>
+              </div>
+            </div>
+            <div class="launcher-head-right">
+              <div class="profile-bar">
+                <label class="profile-select-wrap">
+                  <span class="profile-label">Rower</span>
+                  <select id="sel-user-profile" class="profile-select" aria-label="Select Rower Profile"></select>
+                </label>
+                <button id="btn-open-history" class="btn-secondary btn-sm">
+                  Profiles &amp; History
+                </button>
+              </div>
+              <div id="launcher-conn-pill" class="conn-pill">
+                <span class="status-dot"></span>
+                <span id="launcher-conn-text">Connect Concept2 PM3</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="launcher-grid">
+            <!-- Left Column: PM3 Hardware, Startup Delay, HRM & Graphics -->
+            <section class="panel-section">
+              <h3>1. Concept2 PM3 USB &amp; Startup</h3>
+              <div class="input-actions">
+                <button id="btn-connect-hid" class="btn-primary">
+                  Connect PM3 via USB (WebHID)
+                </button>
+                <button id="btn-connect-bridge" class="btn-secondary">
+                  Connect Local Bridge (ws:8765)
+                </button>
+              </div>
+              <p id="webhid-hint" class="helper-text">
+                Plug your Concept2 PM3/PM4/PM5 into USB (Polar/ANT+ HRM via CSAFE 0xB0), wake the monitor, and click Connect.
+              </p>
+
+              <div class="field-group compact-top">
+                <span class="field-label">Startup Countdown (Time to Get Strapped In)</span>
+                <div class="seg-control" id="seg-startup-delay">
+                  <button data-val="5" class="seg-btn active">5 sec</button>
+                  <button data-val="10" class="seg-btn">10 sec</button>
+                  <button data-val="30" class="seg-btn">30 sec</button>
+                </div>
+              </div>
+
+              <div class="field-group compact-top">
+                <span class="field-label">Graphics Preset (Windows 10 DX11 · Ryzen 3900X + GTX 1650)</span>
+                <div class="seg-control" id="seg-graphics">
+                  <button data-val="performance" class="seg-btn">Performance</button>
+                  <button data-val="balanced" class="seg-btn active">GTX 1650 (DX11)</button>
+                  <button data-val="high" class="seg-btn">High</button>
+                </div>
+              </div>
+
+              <div class="inline-options-row">
+                <label class="toggle-row">
+                  <input type="checkbox" id="chk-adaptive-res" checked />
+                  <span>Adaptive 60 FPS Scaling</span>
+                </label>
+                <label class="toggle-row">
+                  <input type="checkbox" id="chk-cox-voice" checked />
+                  <span>Coxswain Voice &amp; Audio</span>
+                </label>
+              </div>
+
+              <label class="slider-row compact-top">
+                <span>Rower Max Heart Rate (Z1–Z5 Zones) <strong id="lbl-max-hr">190 bpm</strong></span>
+                <input id="rng-max-hr" type="range" min="150" max="210" step="1" value="190" />
+              </label>
+            </section>
+
+            <!-- Right Column: Competition / Training / Ghost Competitor & Scenery -->
+            <section class="panel-section">
+              <h3>2. Mode, Ghost &amp; Scenery</h3>
+
+              <div class="field-group">
+                <span class="field-label">Session Mode</span>
+                <div class="seg-control seg-4" id="seg-mode">
+                  <button data-val="regatta_2000" class="seg-btn active">2K Race</button>
+                  <button data-val="sprint_500" class="seg-btn">500m Sprint</button>
+                  <button data-val="training" class="seg-btn">Training (20)</button>
+                  <button data-val="free_row" class="seg-btn">Free Row</button>
+                </div>
+              </div>
+
+              <!-- Competition Difficulty Panel -->
+              <div id="competition-panel" class="mode-subpanel">
+                <div class="field-group">
+                  <span class="field-label">Competition Level</span>
+                  <div class="seg-control" id="seg-difficulty">
+                    <button data-val="easy" class="seg-btn">Easy (2:12)</button>
+                    <button data-val="medium" class="seg-btn active">Medium (1:54)</button>
+                    <button data-val="hard" class="seg-btn">Hard (1:40)</button>
+                  </div>
+                </div>
+                <label class="slider-row">
+                  <span>AI Fleet Target Split <strong id="lbl-ai-split">1:54 /500m</strong></span>
+                  <input id="rng-ai-split" type="range" min="94" max="145" step="1" value="114" />
+                </label>
+              </div>
+
+              <!-- Training Programme Picker (10 Basic, 5 Int, 5 Adv) -->
+              <div id="training-panel" class="mode-subpanel hidden">
+                <div class="seg-control" id="seg-train-tier">
+                  <button data-val="basic" class="seg-btn active">Basic (10)</button>
+                  <button data-val="intermediate" class="seg-btn">Intermediate (5)</button>
+                  <button data-val="advanced" class="seg-btn">Advanced (5)</button>
+                </div>
+                <div id="training-program-list" class="program-list" role="listbox" aria-label="Ergometer Training Programmes"></div>
+              </div>
+
+              <!-- Ghost Competitor Selector (Binary .s3dg Local + Google Drive) -->
+              <div class="field-group compact-top ghost-box">
+                <div class="ghost-box-head">
+                  <span class="field-label">Ghost Competitor (Replaces Lane 3 Boat)</span>
+                  <span id="ghost-archive-badge" class="graph-meta-tag">0 rows · 0 KB (.s3dg)</span>
+                </div>
+                <select id="sel-ghost-row" class="profile-select ghost-select" aria-label="Select Ghost Competitor">
+                  <option value="none">Off — AI Fleet Only</option>
+                </select>
+                <p class="helper-text" style="margin-top:4px;">
+                  Every completed or saved row is stored in compact binary <code>scull3d-ghosts.s3dg</code> (local + Google Drive) so you can race your own previous attempts.
+                </p>
+              </div>
+
+              <div class="field-group compact-top">
+                <span class="field-label">Course Scenery (Real-World Panorama + Reflections)</span>
+                <div class="seg-control" id="seg-scenery">
+                  <button data-val="alpine_morning" class="seg-btn active">Alpine Sunrise</button>
+                  <button data-val="henley_day" class="seg-btn">Henley Day</button>
+                  <button data-val="twilight_gold" class="seg-btn">Twilight Gold</button>
+                </div>
+              </div>
+            </section>
+          </div>
+
+          <div class="launcher-footer">
+            <div class="hotkey-hints">
+              <span><kbd>C</kbd> Camera (incl. Top-Down Drone)</span>
+              <span><kbd>M</kbd> Audio</span>
+              <span><kbd>V</kbd> Coxswain</span>
+              <span><kbd>H</kbd> History</span>
+              <span><kbd>D</kbd> PM3 &amp; GPU</span>
+              <span><kbd>Esc</kbd> Setup</span>
+            </div>
+            <button id="btn-launch-race" class="btn-launch">Launch onto Water</button>
+          </div>
+        </div>
+      </main>
+
+      <!-- Rower Profile & Weekly / Monthly / Annual Training History Modal -->
+      <section id="history-modal" class="modal-backdrop hidden" aria-label="Rower Profiles & Training History">
+        <div class="history-card">
+          <div class="summary-head">
+            <div>
+              <p class="eyebrow">ROWER PROFILES &amp; TRAINING LOGBOOK</p>
+              <h2 id="hist-user-heading">Rower 1 — Training History</h2>
+            </div>
+            <button id="btn-close-history" class="icon-close" aria-label="Close training history">×</button>
+          </div>
+
+          <!-- User Creation & Switcher Bar -->
+          <div class="user-mgmt-bar">
+            <div class="user-switch-group">
+              <select id="hist-user-select" class="profile-select" aria-label="Switch Rower Profile"></select>
+              <button id="btn-delete-user" class="btn-ghost btn-sm" title="Delete selected profile">Delete</button>
+            </div>
+            <form id="form-create-user" class="create-user-form">
+              <input
+                id="inp-new-user-name"
+                type="text"
+                maxlength="28"
+                placeholder="New rower name..."
+                class="text-input"
+                required
+              />
+              <input
+                id="inp-new-user-hr"
+                type="number"
+                min="130"
+                max="220"
+                value="190"
+                title="Max Heart Rate (BPM)"
+                class="num-input"
+              />
+              <button type="submit" class="btn-primary btn-sm">+ Create Rower</button>
+            </form>
+          </div>
+
+          <!-- Weekly / Monthly / Annual Selector -->
+          <div class="history-controls-row">
+            <div class="seg-control history-period-seg" id="seg-history-period">
+              <button data-val="weekly" class="seg-btn active">Weekly (7 Days)</button>
+              <button data-val="monthly" class="seg-btn">Monthly (30 Days)</button>
+              <button data-val="annual" class="seg-btn">Annual (12 Months)</button>
+            </div>
+            <span id="hist-progs-completed" class="progs-badge">0 / 20 Programmes Completed</span>
+          </div>
+
+          <!-- Period Summary KPIs -->
+          <div class="history-kpis">
+            <div class="stat-box"><span>TOTAL METERS</span><strong id="hist-kpi-meters">0 m</strong></div>
+            <div class="stat-box"><span>TOTAL TIME</span><strong id="hist-kpi-time">0:00</strong></div>
+            <div class="stat-box"><span>WORKOUTS</span><strong id="hist-kpi-count">0</strong></div>
+            <div class="stat-box"><span>AVG 500M SPLIT</span><strong id="hist-kpi-split">--:--.-</strong></div>
+            <div class="stat-box"><span>AVG WATTS</span><strong id="hist-kpi-watts">0 W</strong></div>
+            <div class="stat-box"><span>AVG HEART RATE</span><strong id="hist-kpi-hr">-- bpm</strong></div>
+          </div>
+
+          <!-- Meters Volume Bar Chart -->
+          <div class="history-chart-box">
+            <div class="graph-header">
+              <span class="metric-label" id="hist-chart-title">WEEKLY VOLUME (METRES ROWED)</span>
+              <span class="graph-meta-tag" id="hist-chart-peak">Peak: 0 m</span>
+            </div>
+            <canvas id="history-chart-canvas" width="780" height="148"></canvas>
+          </div>
+
+          <!-- Logged Workouts Table -->
+          <div class="history-table-wrap">
+            <table class="summary-table">
+              <thead>
+                <tr>
+                  <th>Date</th>
+                  <th>Session</th>
+                  <th>Distance</th>
+                  <th>Time</th>
+                  <th>Avg Split</th>
+                  <th>Watts</th>
+                  <th>Avg HR</th>
+                </tr>
+              </thead>
+              <tbody id="hist-workouts-body"></tbody>
+            </table>
+          </div>
+
+          <!-- Google Drive Backup & Crash Logs Panel -->
+          <div class="backup-crash-grid">
+            <div class="backup-box">
+              <div class="graph-header">
+                <span class="metric-label">GOOGLE DRIVE &amp; LOCAL BACKUP (PROFILES + GHOSTS .S3DG)</span>
+                <span id="backup-status-pill" class="graph-meta-tag">Ready</span>
+              </div>
+              <div class="backup-oauth-row">
+                <input
+                  id="inp-google-client-id"
+                  type="text"
+                  class="text-input flex-1"
+                  placeholder="Google OAuth Client ID (for Cloud API sync)"
+                />
+                <button id="btn-drive-signin" class="btn-primary btn-sm">Sign in Drive</button>
+                <button id="btn-choose-drive-dir" class="btn-secondary btn-sm hidden">Choose Drive Folder</button>
+              </div>
+              <div class="backup-btn-row">
+                <button id="btn-backup-now" class="btn-secondary btn-sm">Back Up Now</button>
+                <button id="btn-restore-backup" class="btn-secondary btn-sm">Restore Backup</button>
+                <button id="btn-export-json" class="btn-ghost btn-sm">Save JSON</button>
+                <label class="btn-ghost btn-sm file-import-lbl">
+                  Import JSON
+                  <input id="inp-import-json" type="file" accept=".json" hidden />
+                </label>
+              </div>
+            </div>
+
+            <div class="backup-box">
+              <div class="graph-header">
+                <span class="metric-label">CRASH LOGS (LOCAL + GOOGLE DRIVE)</span>
+                <span id="crash-count-pill" class="graph-meta-tag">0 logged</span>
+              </div>
+              <p id="crash-latest-summary" class="helper-text" style="margin-top:0;">
+                All runtime, USB HID, and WebGL faults are safely caught and written locally &amp; to Google Drive.
+              </p>
+              <div class="backup-btn-row" style="margin-top:8px;">
+                <button id="btn-dl-crash-log" class="btn-secondary btn-sm">Download Latest .log</button>
+                <button id="btn-open-crash-dir" class="btn-secondary btn-sm hidden">Open Crash Folder</button>
+                <button id="btn-clear-crashes" class="btn-ghost btn-sm">Clear Logs</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="summary-actions">
+            <button id="btn-export-user-csv" class="btn-secondary">Export Logbook CSV</button>
+            <button id="btn-history-done" class="btn-launch">Done</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- Post-Race / Workout Summary Modal -->
+      <section id="summary-modal" class="modal-backdrop hidden" aria-label="Session Summary">
+        <div class="summary-card">
+          <div class="summary-head">
+            <div>
+              <p class="eyebrow" id="sum-eyebrow">FINISH LINE CROSSED · SAVED TO LOGBOOK</p>
+              <h2 id="sum-title">1st Place — 2000m Regatta</h2>
+            </div>
+            <div id="sum-total-time" class="sum-time">7:34.2</div>
+          </div>
+
+          <div class="summary-stats">
+            <div class="stat-box"><span>AVG SPLIT</span><strong id="sum-avg-split">1:53.5</strong></div>
+            <div class="stat-box"><span>AVG POWER</span><strong id="sum-avg-watts">241 W</strong></div>
+            <div class="stat-box"><span>PEAK POWER</span><strong id="sum-peak-watts">312 W</strong></div>
+            <div class="stat-box"><span>AVG RATE</span><strong id="sum-avg-spm">28 s/m</strong></div>
+            <div class="stat-box"><span>AVG HR</span><strong id="sum-avg-hr">-- bpm</strong></div>
+            <div class="stat-box"><span>PEAK HR</span><strong id="sum-peak-hr">-- bpm</strong></div>
+          </div>
+
+          <div class="summary-table-wrap">
+            <table class="summary-table">
+              <thead>
+                <tr>
+                  <th>Split</th>
+                  <th>Elapsed</th>
+                  <th>500m Pace</th>
+                  <th>Avg Watts</th>
+                  <th>Rate</th>
+                  <th>Avg HR</th>
+                </tr>
+              </thead>
+              <tbody id="sum-splits-body"></tbody>
+            </table>
+          </div>
+
+          <div class="summary-actions">
+            <button id="btn-sum-history" class="btn-secondary">View Training History</button>
+            <button id="btn-export-csv" class="btn-secondary">Export Splits CSV</button>
+            <button id="btn-sum-setup" class="btn-secondary">Change Setup</button>
+            <button id="btn-row-again" class="btn-launch">Row Again</button>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

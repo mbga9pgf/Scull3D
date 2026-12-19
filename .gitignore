@@ -1,0 +1,15 @@
+# Dependencies
+node_modules/
+
+# Production web & Windows Electron build artifacts
+dist/
+release/
+
+# Python bridge cache
+bridge/__pycache__/
+*.pyc
+
+# Logs & OS files
+*.log
+.DS_Store
+Thumbs.db

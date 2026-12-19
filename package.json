@@ -1,0 +1,70 @@
+{
+  "name": "scull3d-pm3",
+  "version": "1.1.0",
+  "author": "Scull3D Rowing",
+  "description": "3D rowing simulator, regatta racer, and 20-programme erg trainer driven by Concept2 PM3/PM4/PM5 USB HID + HRM output, tuned for Windows 10 DX11 (Ryzen 9 3900X + GTX 1650).",
+  "type": "module",
+  "main": "electron/main.cjs",
+  "scripts": {
+    "dev": "vite --host 0.0.0.0 --port 5173",
+    "build": "tsc && vite build",
+    "preview": "vite preview --host 0.0.0.0 --port 4173",
+    "test": "vitest run",
+    "electron:start": "electron .",
+    "dist:win:dir": "npm run build && electron-builder --win dir --x64",
+    "dist:win": "npm run dist:win:dir && makensis build/installer.nsi",
+    "dist:web": "npm run build"
+  },
+  "dependencies": {
+    "three": "^0.172.0"
+  },
+  "devDependencies": {
+    "@types/three": "^0.172.0",
+    "electron": "^35.2.0",
+    "electron-builder": "^26.0.12",
+    "typescript": "^5.7.3",
+    "vite": "^6.0.11",
+    "vitest": "^3.0.4"
+  },
+  "build": {
+    "appId": "com.scull3d.rowing",
+    "productName": "Scull3D",
+    "copyright": "Copyright © 2026 Scull3D",
+    "directories": {
+      "buildResources": "build",
+      "output": "release"
+    },
+    "files": [
+      "dist/**/*",
+      "electron/**/*",
+      "build/icon.png",
+      "build/icon.ico",
+      "package.json"
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "build/icon.ico",
+      "artifactName": "Scull3D-Setup-${version}-win64.${ext}",
+      "signAndEditExecutable": false
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Scull3D",
+      "runAfterFinish": true,
+      "installerIcon": "build/icon.ico",
+      "uninstallerIcon": "build/icon.ico",
+      "installerHeaderIcon": "build/icon.ico"
+    }
+  }
+}
