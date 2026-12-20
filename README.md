@@ -6,9 +6,11 @@ A photorealistic 3D single-scull rowing simulator, competitive regatta racer, an
 
 ## Highlights
 
-- **Windows 10 Desktop Installer (`release/Scull3D-Setup-1.2.0-win64.exe`)**:
+- **Windows 10 Desktop Installer (`release/Scull3D-Setup-1.2.1-win64.exe`)**:
   - Installs cleanly on Windows 10/11 (x64) with the custom **Scull3D** logo, creates a **Windows Desktop Shortcut by default** (plus Start Menu entry & uninstaller), and safely closes any running `Scull3D.exe` before upgrading.
   - Bakes in hardware **DirectX 11 ANGLE** flags (`--use-angle=d3d11 --enable-gpu-rasterization --enable-zero-copy --ignore-gpu-blocklist`) and automatic **Concept2 USB HID** permission approval (VID `0x17A4`).
+- **Emotive Offline Neural British Coxswain Voices (v1.2.1)**:
+  - Two bundled studio-quality neural British voice packs (**Sonia — UK Cox** & **Ryan — UK Coach**, 80 MP3 clips, 100% offline with instant `▶ Test Voice` preview and automatic hull-water audio ducking).
 - **v1.2 Sculpted 3D Rowers, Multi-Species Forest & Clear Skies**:
   - Sculpted 8.4m Olympic single sculls with black carbon bow/stern tips, seamless cockpit coaming, 3-stay tubular euro riggers, striped Concept2 Hatchet blades, painted bow lane-number cards, and athletic rowers with **analytical 2-bone IK** arms & legs.
   - Crisp **clear skies** reflected in the 6-octave GLSL water shader, framed by **600 instanced multi-species 3D trees** (5-tier ruffled Alpine spruces, smooth 7-lobe forked broadleaf oaks, lakeside shrubs, and granite boulders in just 6 draw calls).
@@ -40,7 +42,7 @@ npm install
 npm test
 npm run dist:win
 ```
-Produces: `release/Scull3D-Setup-1.2.0-win64.exe` (x64 NSIS installer with default Desktop Shortcut & custom icon).
+Produces: `release/Scull3D-Setup-1.2.1-win64.exe` (x64 NSIS installer with default Desktop Shortcut & custom icon).
 
 ### 2. Remote Web Build (Traveling Laptop + Hotel/Gym PM3/PM4/PM5)
 ```bash

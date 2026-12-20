@@ -1751,6 +1751,19 @@ kbd {
   cursor: pointer;
 }
 
+.voice-row-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.btn-xs {
+  padding: 3px 9px;
+  font-size: 0.72rem;
+  border-radius: 6px;
+}
+
 @media (max-width: 980px) {
   .launcher-grid,
   .backup-crash-grid {

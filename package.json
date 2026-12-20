@@ -1,6 +1,6 @@
 {
   "name": "scull3d-pm3",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "author": "Scull3D Rowing",
   "description": "3D rowing simulator, regatta racer, and 20-programme erg trainer driven by Concept2 PM3/PM4/PM5 USB HID + HRM output, tuned for Windows 10 DX11 (Ryzen 9 3900X + GTX 1650).",
   "type": "module",

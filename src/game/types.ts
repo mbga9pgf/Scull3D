@@ -160,6 +160,8 @@ export interface GPUInfoSnapshot {
   pixelRatio: number;
 }
 
+export type CoxswainVoicePack = 'sonia' | 'ryan';
+
 export interface GameConfig {
   mode: GameMode;
   difficulty: CompetitionDifficulty;
@@ -176,4 +178,5 @@ export interface GameConfig {
   simTargetSpm: number;
   simDragFactor: number;
   coxswainVoice: boolean;
+  coxswainVoicePack: CoxswainVoicePack;
 }

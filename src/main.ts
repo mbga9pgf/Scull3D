@@ -8,6 +8,7 @@ import {
 } from './game/trainingPrograms';
 import type {
   CompetitionDifficulty,
+  CoxswainVoicePack,
   GameConfig,
   GameMode,
   GraphicsPreset,
@@ -24,6 +25,7 @@ import { computeHeartRateZone, pace500mToSpeedMps, speedMpsToWatts } from './pm3
 import { Concept2PM3Client } from './pm3/pm3Client';
 
 const STARTUP_DELAY_STORAGE_KEY = 'scull3d_startup_delay_sec_v1';
+const VOICE_PACK_STORAGE_KEY = 'scull3d_voice_pack_v1';
 
 function loadSavedStartupDelay(): StartupDelaySec {
   try {
@@ -33,6 +35,16 @@ function loadSavedStartupDelay(): StartupDelaySec {
     // Ignore storage errors
   }
   return 5;
+}
+
+function loadSavedVoicePack(): CoxswainVoicePack {
+  try {
+    const raw = localStorage.getItem(VOICE_PACK_STORAGE_KEY);
+    if (raw === 'ryan' || raw === 'sonia') return raw;
+  } catch {
+    // Ignore storage errors
+  }
+  return 'sonia';
 }
 
 // Formatting helpers
@@ -230,6 +242,7 @@ const elSumSplitsBody = document.getElementById('sum-splits-body')!;
 const pm3 = new Concept2PM3Client();
 const activeInitialUser = userStore.getActiveUser();
 const savedStartupDelay = loadSavedStartupDelay();
+const savedVoicePack = loadSavedVoicePack();
 
 const initialConfig: GameConfig = {
   mode: 'regatta_2000',
@@ -247,6 +260,7 @@ const initialConfig: GameConfig = {
   simTargetSpm: 28,
   simDragFactor: 120,
   coxswainVoice: true,
+  coxswainVoicePack: savedVoicePack,
 };
 
 let lastSummary: RaceSummary | null = null;
@@ -294,9 +308,12 @@ crashLogger.setContextProvider(() => ({
   desktopApp: Boolean(window.scull3dDesktop?.isElectron),
 }));
 
-// Sync saved Startup Delay button state on load
+// Sync saved Startup Delay & Voice Pack button states on load
 document.querySelectorAll<HTMLButtonElement>('#seg-startup-delay .seg-btn').forEach((btn) => {
   btn.classList.toggle('active', Number(btn.dataset.val) === savedStartupDelay);
+});
+document.querySelectorAll<HTMLButtonElement>('#seg-voice-pack .seg-btn').forEach((btn) => {
+  btn.classList.toggle('active', btn.dataset.val === savedVoicePack);
 });
 
 // Load persisted binary Ghost recordings (.s3dg) from local AppData / Google Drive / IndexedDB
@@ -1093,6 +1110,21 @@ wireSegmentedControl('seg-startup-delay', (val) => {
   }
 });
 
+wireSegmentedControl('seg-voice-pack', (val) => {
+  const pack: CoxswainVoicePack = val === 'ryan' ? 'ryan' : 'sonia';
+  engine.updateConfig({ coxswainVoicePack: pack });
+  try {
+    localStorage.setItem(VOICE_PACK_STORAGE_KEY, pack);
+  } catch {
+    // Ignore storage errors
+  }
+  engine.audio.previewVoice();
+});
+
+document.getElementById('btn-test-voice')!.addEventListener('click', () => {
+  engine.audio.previewVoice();
+});
+
 elSelGhostRow.addEventListener('change', () => {
   engine.updateConfig({ ghostSelection: elSelGhostRow.value });
 });
@@ -1222,7 +1254,7 @@ document.getElementById('btn-copy-log')!.addEventListener('click', async () => {
   const lines = Array.from(elDiagLog.querySelectorAll('.diag-entry')).map(
     (el) => el.textContent ?? ''
   );
-  const header = `Scull3D v1.2 PM3 Diagnostics (${new Date().toISOString()})\nDevice: ${elDiagDeviceInfo.textContent}\nFirmware: ${elDiagFirmware.textContent}\nPoll Rate: ${elDiagPollHz.textContent}\n---`;
+  const header = `Scull3D v1.2.1 PM3 Diagnostics (${new Date().toISOString()})\nDevice: ${elDiagDeviceInfo.textContent}\nFirmware: ${elDiagFirmware.textContent}\nPoll Rate: ${elDiagPollHz.textContent}\n---`;
   const text = `${header}\n${lines.join('\n')}`;
   try {
     await navigator.clipboard.writeText(text);

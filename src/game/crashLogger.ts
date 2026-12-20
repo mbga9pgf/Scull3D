@@ -87,7 +87,7 @@ export type CrashNoticeListener = (entry: CrashLogEntry) => void;
 export type DriveCrashUploader = (filename: string, textContent: string) => Promise<string | null>;
 
 const CRASH_STORAGE_KEY = 'scull3d_crash_logs_v1';
-const APP_VERSION = '1.2.0';
+const APP_VERSION = '1.2.1';
 
 function safeGet(key: string): string | null {
   try {

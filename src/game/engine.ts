@@ -337,6 +337,7 @@ export class RowingGameEngine {
     this.applyGraphicsPreset(initialConfig.graphics);
     this.applySimulatorSettings();
     this.audio.setVoiceEnabled(initialConfig.coxswainVoice);
+    this.audio.setVoicePack(initialConfig.coxswainVoicePack);
     this.handleResize();
     window.addEventListener('resize', this.handleResize);
 
@@ -398,6 +399,9 @@ export class RowingGameEngine {
     }
     if (partial.coxswainVoice !== undefined) {
       this.audio.setVoiceEnabled(partial.coxswainVoice);
+    }
+    if (partial.coxswainVoicePack !== undefined) {
+      this.audio.setVoicePack(partial.coxswainVoicePack);
     }
     this.applySimulatorSettings();
     this.updateAITargetSplits();
@@ -564,10 +568,12 @@ export class RowingGameEngine {
           : this.config.mode === 'free_row'
             ? 'Free Row'
             : `${diff.label} division`;
+      const delayClip = delaySec >= 30 ? 'cd_30' : delaySec >= 10 ? 'cd_10' : 'cd_5';
       this.audio.callout(
         `${delaySec} seconds to start for ${modeDesc} — head to the erg and strap in!`,
         'neutral',
-        true
+        true,
+        delayClip
       );
     }
   }
@@ -577,25 +583,28 @@ export class RowingGameEngine {
       const blk = this.trainingRunner.getCurrentBlock();
       this.audio.playIntervalChime();
       this.audio.callout(
-        `${this.trainingRunner.program.name}: ${blk.label} — target ${blk.targetSpmMin} to ${blk.targetSpmMax} strokes per minute. ${blk.cue}`,
+        `${this.trainingRunner.program.name}: ${blk.label} — target ${blk.targetSpmMin}–${blk.targetSpmMax} s/m. ${blk.cue}`,
         'training',
-        true
+        true,
+        'go_train'
       );
     } else if (this.config.mode === 'free_row') {
       this.audio.callout(
         this.activeGhost
-          ? 'Row! Your Ghost boat is alongside in Lane 3 — match or beat your previous row!'
-          : 'Row! Calm water ahead. Settle into a long, clean sculling rhythm.',
+          ? 'Go! Your Ghost boat is alongside in Lane 3 — match or beat your previous row!'
+          : 'And away we go! Calm water ahead — settle into a long, silky sculling rhythm.',
         'neutral',
-        true
+        true,
+        this.activeGhost ? 'go_ghost' : 'go_free'
       );
     } else {
       this.audio.callout(
         this.activeGhost
-          ? 'Row! Take ten sharp strokes off the stake boat — your Ghost is right beside you in Lane 3!'
-          : 'Row! Take ten sharp strokes off the stake boat!',
+          ? 'Go! Your Ghost is right beside you in Lane 3 — chase yourself down!'
+          : 'Go! Drive! Ten explosive strokes off the stake boat — get that hull flying!',
         'push',
-        true
+        true,
+        this.activeGhost ? 'go_ghost' : 'go_race'
       );
     }
   }
@@ -715,9 +724,19 @@ export class RowingGameEngine {
           this.audio.playCountdownTone(false);
         }
         if (ceilVal === 10 && this.config.startupDelaySec >= 30) {
-          this.audio.callout('Ten seconds — feet strapped in, take hold of the handle.', 'neutral', true);
+          this.audio.callout(
+            'Ten seconds! Feet locked in, hands on the handle — eyes down the course!',
+            'neutral',
+            true,
+            'cd_10'
+          );
         } else if (ceilVal === 5 && this.config.startupDelaySec >= 10) {
-          this.audio.callout('Five seconds — sit ready at the catch.', 'neutral', true);
+          this.audio.callout(
+            'Five seconds! Sit ready at the catch — attention!',
+            'push',
+            true,
+            'cd_5'
+          );
         }
       }
       if (this.countdownRemaining <= 0) {
@@ -886,16 +905,23 @@ export class RowingGameEngine {
             : blk.type === 'sprint'
               ? `Sprint block! ${blk.label} — lift to ${blk.targetSpmMin}–${blk.targetSpmMax} s/m!`
               : `Next block: ${blk.label} — target ${blk.targetSpmMin}–${blk.targetSpmMax} s/m.`;
-        this.audio.callout(`${prefix} ${blk.cue}`, blk.type === 'sprint' ? 'push' : 'training', true);
+        const blockClip = this.audio.pickTrainingBlockClip(blk.type);
+        this.audio.callout(
+          `${prefix} ${blk.cue}`,
+          blk.type === 'sprint' ? 'push' : 'training',
+          true,
+          blockClip
+        );
       }
 
       if (stepRes.completedNow) {
         this.raceState = 'finished';
         this.audio.playFinishHorn();
         this.audio.callout(
-          `Programme complete! Outstanding work finishing ${this.trainingRunner.program.name}.`,
+          `Programme complete! Outstanding effort finishing ${this.trainingRunner.program.name} — you smashed it!`,
           'lead',
-          true
+          true,
+          'finish_train'
         );
         const summary = this.buildRaceSummary(telemetry, Math.round(this.raceDistanceM));
         this.emitGhostRecording(summary);
@@ -988,10 +1014,11 @@ export class RowingGameEngine {
         const summary = this.buildRaceSummary(telemetry, targetDist);
         this.audio.callout(
           summary.rank === 1
-            ? 'Finish line! First place victory — magnificent row!'
-            : `Across the line in position ${summary.rank}! Great fight all the way down the course!`,
+            ? 'Boom! Across the line in FIRST PLACE — what an absolutely magnificent row!'
+            : `Across the line in position ${summary.rank}! Brilliant grit and heart all the way down the course!`,
           'lead',
-          true
+          true,
+          summary.rank === 1 ? 'finish_win' : 'finish_race'
         );
         this.emitGhostRecording(summary);
         this.callbacks.onRaceFinished(summary);

@@ -1,53 +1,170 @@
 /**
- * Authentic Scull Audio & Dynamic Coxswain / Coach Voice Engine
+ * Authentic Scull Audio & Emotive Neural British Coxswain Voice Engine (v1.3)
  *
- * - Layered procedural Web Audio API scull acoustics (zero external audio files):
- *     * Continuous carbon-hull water glide + bow wave rush
+ * - Layered procedural Web Audio API scull acoustics:
+ *     * Continuous carbon-hull water glide + bow wave rush (auto-ducks smoothly when Cox speaks)
  *     * Oarlock gate click / feather tap
  *     * Dual-band blade catch splash & deep underwater drive pull scaled by Watts
  *     * Start horn, interval bell chime, finish horn + grandstand crowd cheer
- * - Situational Coxswain / Coach Support (Web Speech API + live HUD subtitle callback):
- *     * Reacts dynamically when AI competitors catch up, when the player falls behind,
- *       when overtaking into the lead, at 500m / red-buoy 250m sprint marks, and across
- *       all 20 structured training programmes.
+ * - Studio-Quality Offline Neural Coxswain Voice Packs (100% offline MP3s — zero robotic SAPI!):
+ *     * "sonia" — Energetic British Female Coxswain (en-GB-SoniaNeural, emotion-tuned prosody)
+ *     * "ryan"  — Warm, Commanding British Male Coach (en-GB-RyanNeural, emotion-tuned prosody)
+ *     * Uses HTMLAudioElement for 100% reliability on both Electron file:// and HTTPS web browsers.
  */
+
+import type { CoxswainVoicePack } from './types';
 
 export type CoxswainBannerCallback = (
   text: string,
   tone: 'neutral' | 'push' | 'encourage' | 'lead' | 'training'
 ) => void;
 
-const LINES_CATCHING_UP = [
-  'They are closing on your bow! Hold your length — legs down, power ten!',
-  'Rival surging in the next lane! Crisp catch, answer them right now!',
-  'Neck and neck! Keep the handle drawing flat and press through the middle!',
-  'Don’t give them an inch! Sharp blades in, drive with the legs!',
+export type CoxswainClipId =
+  | 'preview'
+  | 'cd_30'
+  | 'cd_10'
+  | 'cd_5'
+  | 'go_race'
+  | 'go_ghost'
+  | 'go_free'
+  | 'go_train'
+  | 'catch_1'
+  | 'catch_2'
+  | 'catch_3'
+  | 'catch_4'
+  | 'catch_5'
+  | 'catch_6'
+  | 'behind_1'
+  | 'behind_2'
+  | 'behind_3'
+  | 'behind_4'
+  | 'behind_5'
+  | 'behind_6'
+  | 'lead_1'
+  | 'lead_2'
+  | 'lead_3'
+  | 'lead_4'
+  | 'lead_5'
+  | 'mile_1000'
+  | 'mile_500_lead'
+  | 'mile_500_chase'
+  | 'mile_250'
+  | 'train_warmup'
+  | 'train_work_1'
+  | 'train_work_2'
+  | 'train_work_3'
+  | 'train_sprint_1'
+  | 'train_sprint_2'
+  | 'train_rest'
+  | 'train_cooldown'
+  | 'finish_win'
+  | 'finish_race'
+  | 'finish_train';
+
+interface VoiceLine {
+  clipId: CoxswainClipId;
+  text: string;
+}
+
+const LINES_CATCHING_UP: VoiceLine[] = [
+  {
+    clipId: 'catch_1',
+    text: "Come on! They're closing right on your stern — don't give them an inch! Big legs, power ten right now!",
+  },
+  {
+    clipId: 'catch_2',
+    text: 'Rival surging in the next lane! Answer them! Crisp catch, smash those legs down!',
+  },
+  {
+    clipId: 'catch_3',
+    text: "Neck and neck! You've got more in the tank than they do — hold your length and press through!",
+  },
+  {
+    clipId: 'catch_4',
+    text: 'Hold them off! Keep that handle drawing flat and make them fight for every single metre!',
+  },
+  {
+    clipId: 'catch_5',
+    text: "They're trying to move on you — not today! Sharp blades in, drive hard through the heels!",
+  },
+  {
+    clipId: 'catch_6',
+    text: 'Right beside you! Stay fierce, stay tall, and push away on these next five strokes!',
+  },
 ];
 
-const LINES_FALLING_BEHIND = [
-  'Stay composed — don’t rush the slide! Deep catch, heavy drive, reel them back in!',
-  'Breathe cleanly on the recovery. Long, heavy strokes — you’ve got this!',
-  'Walk it back stroke by stroke! Hang off the handle and push through the heels!',
-  'Stay tall through the back! Find your rhythm and close that gap!',
+const LINES_FALLING_BEHIND: VoiceLine[] = [
+  {
+    clipId: 'behind_1',
+    text: "Hey, stay composed — don't rush the slide! Deep catch, heavy drive, we're reeling them right back in!",
+  },
+  {
+    clipId: 'behind_2',
+    text: "Breathe cleanly on the recovery! You've got plenty of strength left — long, heavy strokes, come on!",
+  },
+  {
+    clipId: 'behind_3',
+    text: "Walk it back stroke by stroke! Hang off the handle, trust your legs — you've got this!",
+  },
+  {
+    clipId: 'behind_4',
+    text: 'Keep your head up! Tall through the back, lock into your rhythm, and start eating into that gap!',
+  },
+  {
+    clipId: 'behind_5',
+    text: 'Dig deep now! Every single stroke counts — smooth hands away, then explode off the footplate!',
+  },
+  {
+    clipId: 'behind_6',
+    text: "Relax the shoulders on the recovery — then unleash everything you've got through the middle!",
+  },
 ];
 
-const LINES_TAKING_LEAD = [
-  'Moving right through them! Bow ball in front — keep the pressure on!',
-  'You’ve got clean water! Stay long, stay loose, and own this rhythm!',
-  'Great surge! Keep the puddles spinning behind the stern!',
+const LINES_TAKING_LEAD: VoiceLine[] = [
+  {
+    clipId: 'lead_1',
+    text: 'Yes! Moving right through them! Bow ball in front — keep that pressure pouring on!',
+  },
+  {
+    clipId: 'lead_2',
+    text: "Brilliant surge! You've got clean water now — stay long, stay loose, and own this race!",
+  },
+  {
+    clipId: 'lead_3',
+    text: "Look at that boat speed! Keep those puddles spinning behind the stern — you're flying!",
+  },
+  {
+    clipId: 'lead_4',
+    text: "You're pulling away! What a move — hold this rhythm and don't look back!",
+  },
+  {
+    clipId: 'lead_5',
+    text: 'Outstanding! Clear water ahead — breathe, stay tall, and make every stroke a beauty!',
+  },
 ];
+
+const TRAIN_WORK_CLIPS: CoxswainClipId[] = ['train_work_1', 'train_work_2', 'train_work_3'];
+const TRAIN_SPRINT_CLIPS: CoxswainClipId[] = ['train_sprint_1', 'train_sprint_2'];
 
 export class RowingAudioEngine {
   private ctx: AudioContext | null = null;
   private sfxEnabled = false;
   private voiceEnabled = true;
+  private voicePack: CoxswainVoicePack = 'sonia';
   private hullNoiseGain: GainNode | null = null;
   private hullFilter: BiquadFilterNode | null = null;
   private noiseBuffer: AudioBuffer | null = null;
 
+  // Managed neural MP3 audio playback (works reliably on Electron file:// AND HTTPS web)
+  private activeVoiceEl: HTMLAudioElement | null = null;
+  private isVoicePlaying = false;
+  private readonly audioCache = new Map<string, HTMLAudioElement>();
+
   private bannerCallback: CoxswainBannerCallback | null = null;
   private lastCalloutTime = 0;
   private lineCursor = 0;
+  private trainCursor = 0;
+  private announced1000m = false;
   private announced500m = false;
   private announced250m = false;
   private prevBestGapM = 0;
@@ -65,6 +182,14 @@ export class RowingAudioEngine {
     return this.voiceEnabled;
   }
 
+  public getVoicePack(): CoxswainVoicePack {
+    return this.voicePack;
+  }
+
+  public setVoicePack(pack: CoxswainVoicePack): void {
+    this.voicePack = pack;
+  }
+
   public setEnabled(on: boolean): void {
     this.sfxEnabled = on;
     if (on) {
@@ -72,40 +197,119 @@ export class RowingAudioEngine {
       if (this.ctx && this.ctx.state === 'suspended') {
         void this.ctx.resume();
       }
-    } else if (this.hullNoiseGain && this.ctx) {
-      this.hullNoiseGain.gain.setTargetAtTime(0, this.ctx.currentTime, 0.08);
+    } else {
+      this.stopVoicePlayback();
+      if (this.hullNoiseGain && this.ctx) {
+        this.hullNoiseGain.gain.setTargetAtTime(0, this.ctx.currentTime, 0.08);
+      }
     }
   }
 
   public setVoiceEnabled(on: boolean): void {
     this.voiceEnabled = on;
-    if (!on && typeof window !== 'undefined' && 'speechSynthesis' in window) {
-      window.speechSynthesis.cancel();
+    if (!on) {
+      this.stopVoicePlayback();
     }
+  }
+
+  public stopVoicePlayback(): void {
+    if (this.activeVoiceEl) {
+      try {
+        this.activeVoiceEl.pause();
+        this.activeVoiceEl.currentTime = 0;
+      } catch {
+        // Ignore audio element stop errors
+      }
+      this.activeVoiceEl = null;
+    }
+    this.isVoicePlaying = false;
   }
 
   public resetRaceCallouts(): void {
     this.lastCalloutTime = performance.now() - 8000;
+    this.announced1000m = false;
     this.announced500m = false;
     this.announced250m = false;
     this.prevBestGapM = 0;
     this.prevRank = 1;
-    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
-      window.speechSynthesis.cancel();
+    this.stopVoicePlayback();
+  }
+
+  /**
+   * Immediately play the selected British neural Coxswain preview line from the Setup screen.
+   */
+  public previewVoice(): void {
+    this.stopVoicePlayback();
+    this.playNeuralClip('preview');
+  }
+
+  /**
+   * Pick an emotive neural voice clip ID for a structured training block transition.
+   */
+  public pickTrainingBlockClip(blockType: 'warmup' | 'work' | 'rest' | 'sprint' | 'cooldown'): CoxswainClipId {
+    if (blockType === 'warmup') return 'train_warmup';
+    if (blockType === 'rest') return 'train_rest';
+    if (blockType === 'cooldown') return 'train_cooldown';
+    if (blockType === 'sprint') {
+      return TRAIN_SPRINT_CLIPS[this.trainCursor++ % TRAIN_SPRINT_CLIPS.length];
+    }
+    return TRAIN_WORK_CLIPS[this.trainCursor++ % TRAIN_WORK_CLIPS.length];
+  }
+
+  private playNeuralClip(clipId: CoxswainClipId): void {
+    if (typeof Audio === 'undefined') return;
+    const key = `${this.voicePack}/${clipId}`;
+    const src = `./audio/coxswain/${this.voicePack}/${clipId}.mp3`;
+
+    let el = this.audioCache.get(key);
+    if (!el) {
+      el = new Audio(src);
+      el.preload = 'auto';
+      this.audioCache.set(key, el);
+    }
+
+    this.stopVoicePlayback();
+    this.activeVoiceEl = el;
+    el.volume = 0.94;
+    el.currentTime = 0;
+    this.isVoicePlaying = true;
+
+    const onDone = () => {
+      if (this.activeVoiceEl === el) {
+        this.isVoicePlaying = false;
+        this.activeVoiceEl = null;
+      }
+    };
+    el.onended = onDone;
+    el.onerror = onDone;
+
+    try {
+      const playPromise = el.play();
+      if (playPromise && typeof playPromise.catch === 'function') {
+        playPromise.catch(() => {
+          onDone();
+        });
+      }
+    } catch {
+      onDone();
     }
   }
 
   /**
-   * Speak a short, punchy coxswain callout (if Voice enabled) and always surface it
-   * in the HUD coxswain radio strip.
+   * Deliver an emotive Coxswain callout using our bundled British Neural Voice Pack
+   * and surface the matching subtitle in the HUD radio strip.
    */
   public callout(
     text: string,
     tone: 'neutral' | 'push' | 'encourage' | 'lead' | 'training' = 'neutral',
-    priority = false
+    priority = false,
+    clipId?: CoxswainClipId
   ): void {
     const now = performance.now();
     if (!priority && now - this.lastCalloutTime < 13500) {
+      return;
+    }
+    if (!priority && this.isVoicePlaying) {
       return;
     }
     this.lastCalloutTime = now;
@@ -114,27 +318,13 @@ export class RowingAudioEngine {
       this.bannerCallback(text, tone);
     }
 
-    if (
-      this.voiceEnabled &&
-      this.sfxEnabled &&
-      typeof window !== 'undefined' &&
-      'speechSynthesis' in window
-    ) {
-      try {
-        if (priority) window.speechSynthesis.cancel();
-        const utt = new SpeechSynthesisUtterance(text);
-        utt.rate = 1.07;
-        utt.pitch = 1.0;
-        utt.volume = 0.88;
-        window.speechSynthesis.speak(utt);
-      } catch {
-        // Gracefully ignore speech synthesis errors on restricted platforms
-      }
+    if (this.voiceEnabled && this.sfxEnabled && clipId) {
+      this.playNeuralClip(clipId);
     }
   }
 
   /**
-   * Evaluate live competition gaps every ~1s to deliver dynamic scull support & encouragement.
+   * Evaluate live competition gaps every ~1s to deliver dynamic, emotive scull support.
    */
   public evaluateRaceSituation(
     raceTimeSec: number,
@@ -148,21 +338,42 @@ export class RowingAudioEngine {
     const remaining = targetDistM - playerDistM;
 
     // 1. Distance milestones (high priority)
+    if (targetDistM >= 1800 && remaining <= 1000 && remaining > 920 && !this.announced1000m) {
+      this.announced1000m = true;
+      this.callout(
+        'Halfway! 1,000 metres gone, 1,000 to go — settle in and wind up the pressure!',
+        'encourage',
+        true,
+        'mile_1000'
+      );
+      return;
+    }
     if (targetDistM >= 1500 && remaining <= 500 && remaining > 440 && !this.announced500m) {
       this.announced500m = true;
-      const msg =
-        playerRank === 1
-          ? 'Final 500 meters! Hold your lead — lift the rate and finish strong!'
-          : `Final 500 meters! ${closestRivalName} is right there — wind it up and hunt them down!`;
-      this.callout(msg, 'push', true);
+      if (playerRank === 1) {
+        this.callout(
+          "Final 500 metres! You're in front — lift the rate and bring this victory home!",
+          'push',
+          true,
+          'mile_500_lead'
+        );
+      } else {
+        this.callout(
+          `Final 500 metres! ${closestRivalName} is right in front of you — wind it up and hunt them down!`,
+          'push',
+          true,
+          'mile_500_chase'
+        );
+      }
       return;
     }
     if (remaining <= 250 && remaining > 180 && !this.announced250m) {
       this.announced250m = true;
       this.callout(
-        'Red buoys! Final 250 meters — rate up, legs down, empty the tank to the line!',
+        'Final 250 metres! Rate up, legs down, empty the tank all the way to the finish line!',
         'push',
-        true
+        true,
+        'mile_250'
       );
       return;
     }
@@ -171,25 +382,25 @@ export class RowingAudioEngine {
     if (playerRank === 1 && this.prevRank > 1 && raceTimeSec > 10) {
       this.prevRank = playerRank;
       const line = LINES_TAKING_LEAD[this.lineCursor++ % LINES_TAKING_LEAD.length];
-      this.callout(line, 'lead', false);
+      this.callout(line.text, 'lead', false, line.clipId);
       return;
     }
     this.prevRank = playerRank;
 
-    // 3. AI competitor rapidly catching up / tight battle within 4.5m
+    // 3. Rival rapidly catching up / tight battle within 4.5m
     const rivalClosingFast = nearestRivalGapM > this.prevBestGapM + 0.8;
     this.prevBestGapM = nearestRivalGapM;
 
     if (Math.abs(nearestRivalGapM) <= 4.5 && rivalClosingFast) {
       const line = LINES_CATCHING_UP[this.lineCursor++ % LINES_CATCHING_UP.length];
-      this.callout(`${closestRivalName}: ${line}`, 'push', false);
+      this.callout(`${closestRivalName}: ${line.text}`, 'push', false, line.clipId);
       return;
     }
 
     // 4. Player falling behind (> 6.5m behind nearest leader)
     if (nearestRivalGapM > 6.5) {
       const line = LINES_FALLING_BEHIND[this.lineCursor++ % LINES_FALLING_BEHIND.length];
-      this.callout(line, 'encourage', false);
+      this.callout(line.text, 'encourage', false, line.clipId);
     }
   }
 
@@ -245,7 +456,9 @@ export class RowingAudioEngine {
     if (!this.sfxEnabled || !this.ctx || !this.hullNoiseGain || !this.hullFilter) return;
     const norm = Math.min(1, Math.max(0, speedMps / 5.4));
     const now = this.ctx.currentTime;
-    this.hullNoiseGain.gain.setTargetAtTime(norm * 0.16, now, 0.1);
+    // Gently duck water rush by 45% while the Coxswain is speaking so the human voice stays crystal clear
+    const duck = this.isVoicePlaying ? 0.55 : 1.0;
+    this.hullNoiseGain.gain.setTargetAtTime(norm * 0.16 * duck, now, 0.12);
     this.hullFilter.frequency.setTargetAtTime(260 + norm * 680, now, 0.1);
   }
 
@@ -256,6 +469,7 @@ export class RowingAudioEngine {
     if (!this.sfxEnabled || !this.ctx || !this.noiseBuffer) return;
     const ctx = this.ctx;
     const now = ctx.currentTime;
+    const duck = this.isVoicePlaying ? 0.65 : 1.0;
 
     // 1. Subtle carbon oarlock gate click at catch
     const clickOsc = ctx.createOscillator();
@@ -263,7 +477,7 @@ export class RowingAudioEngine {
     clickOsc.type = 'triangle';
     clickOsc.frequency.setValueAtTime(1150, now);
     clickOsc.frequency.exponentialRampToValueAtTime(340, now + 0.028);
-    clickGain.gain.setValueAtTime(0.06, now);
+    clickGain.gain.setValueAtTime(0.06 * duck, now);
     clickGain.gain.exponentialRampToValueAtTime(0.001, now + 0.032);
     clickOsc.connect(clickGain);
     clickGain.connect(ctx.destination);
@@ -280,7 +494,7 @@ export class RowingAudioEngine {
     filter.Q.value = 1.1;
 
     const gain = ctx.createGain();
-    const peak = Math.min(0.32, 0.13 + intensity * 0.14);
+    const peak = Math.min(0.32, 0.13 + intensity * 0.14) * duck;
     gain.gain.setValueAtTime(0.001, now);
     gain.gain.linearRampToValueAtTime(peak, now + 0.025);
     gain.gain.exponentialRampToValueAtTime(0.001, now + 0.38);
@@ -298,7 +512,10 @@ export class RowingAudioEngine {
     subFilter.frequency.setValueAtTime(190, now);
     const subGain = ctx.createGain();
     subGain.gain.setValueAtTime(0.001, now);
-    subGain.gain.linearRampToValueAtTime(Math.min(0.24, 0.08 + intensity * 0.11), now + 0.06);
+    subGain.gain.linearRampToValueAtTime(
+      Math.min(0.24, 0.08 + intensity * 0.11) * duck,
+      now + 0.06
+    );
     subGain.gain.exponentialRampToValueAtTime(0.001, now + 0.55);
     subSrc.connect(subFilter);
     subFilter.connect(subGain);
