@@ -49,15 +49,13 @@ const WATER_FRAGMENT_SHADER = /* glsl */ `
   uniform float uFogDensity;
   uniform vec3 uBoatPos;
   uniform float uBoatSpeed;
-  uniform sampler2D uEnvMap;
-  uniform float uHasEnvMap;
   // 4 live expanding oar blade puddle rings: vec4(worldX, worldZ, ageSec, intensity)
   uniform vec4 uPuddles[4];
 
   varying vec3 vWorldPos;
   varying float vWaveHeight;
 
-  // 6-octave analytical wave normal for crisp sunlight shimmer & mountain reflections
+  // 6-octave analytical wave normal for crisp sunlight shimmer & clear sky reflections
   vec3 computeWaterNormal(vec2 p, float t) {
     float dx = 0.0;
     float dz = 0.0;
@@ -90,20 +88,12 @@ const WATER_FRAGMENT_SHADER = /* glsl */ `
     return normalize(vec3(-dx, 1.0, -dz));
   }
 
-  vec3 samplePanoramaReflection(vec3 reflDir) {
-    float skyT = clamp(reflDir.y * 1.4, 0.0, 1.0);
-    vec3 fallback = mix(uSkyHorizon, uSkyZenith, pow(skyT, 0.62));
-    if (uHasEnvMap < 0.5) {
-      return fallback;
-    }
-    // Map azimuth into mirrored panorama [0..2] aligned with the centered 90°-rotated Alpine vista
-    float az = atan(reflDir.x, -reflDir.z); // -PI..PI
-    float u = (az / 3.14159265) + 1.5; // matches panoramaMesh.rotation.y = PI/2
-    float elev = clamp(reflDir.y, 0.0, 0.72) / 0.72;
-    float v = mix(0.28, 0.98, pow(elev, 0.72));
-    vec3 envCol = texture2D(uEnvMap, vec2(u, v)).rgb;
-    // Blend high zenith smoothly toward sky zenith color
-    return mix(envCol, uSkyZenith, smoothstep(0.55, 0.95, reflDir.y));
+  vec3 sampleClearSkyReflection(vec3 reflDir, vec3 sunDir) {
+    float skyT = clamp(reflDir.y * 1.35, 0.0, 1.0);
+    vec3 skyCol = mix(uSkyHorizon, uSkyZenith, pow(skyT, 0.58));
+    float sunAlign = max(dot(normalize(reflDir), sunDir), 0.0);
+    skyCol += uSunColor * pow(sunAlign, 12.0) * 0.28;
+    return skyCol;
   }
 
   void main() {
@@ -162,9 +152,10 @@ const WATER_FRAGMENT_SHADER = /* glsl */ `
     float NdotV = max(dot(N, V), 0.0);
     float fresnel = 0.05 + 0.95 * pow(1.0 - NdotV, 3.8);
 
-    // Sample photorealistic reflected mountains & clouds
+    // Sample crisp clear-sky reflection
+    vec3 L = normalize(uSunDir);
     vec3 R = reflect(-V, N);
-    vec3 envRefl = samplePanoramaReflection(R);
+    vec3 envRefl = sampleClearSkyReflection(R, L);
 
     // Deep-to-shallow glacial emerald/cobalt water absorption
     float bankShallow = smoothstep(48.0, 96.0, abs(vWorldPos.x));
@@ -172,7 +163,6 @@ const WATER_FRAGMENT_SHADER = /* glsl */ `
     vec3 waterBody = mix(uDeepColor, uShallowColor, crestLift);
 
     // Subtle subsurface turquoise glow when viewing steep waves against sunlight
-    vec3 L = normalize(uSunDir);
     float subSurf = pow(max(dot(V, -L + N * 0.45), 0.0), 4.0) * 0.16;
     waterBody += uShallowColor * subSurf;
 
@@ -226,8 +216,6 @@ export function createWaterSurface(
       uFogDensity: { value: theme.fogDensity },
       uBoatPos: { value: new THREE.Vector3(0, 0, 0) },
       uBoatSpeed: { value: 0 },
-      uEnvMap: { value: null },
-      uHasEnvMap: { value: 0.0 },
       uPuddles: { value: puddles },
     },
   });
@@ -240,8 +228,7 @@ export function createWaterSurface(
 
 export function updateWaterTheme(
   material: THREE.ShaderMaterial,
-  theme: WaterThemeColors,
-  envTexture?: THREE.Texture | null
+  theme: WaterThemeColors
 ): void {
   material.uniforms.uDeepColor.value.copy(theme.deepColor);
   material.uniforms.uShallowColor.value.copy(theme.shallowColor);
@@ -251,8 +238,4 @@ export function updateWaterTheme(
   material.uniforms.uSunDir.value.copy(theme.sunDir).normalize();
   material.uniforms.uFogColor.value.copy(theme.fogColor);
   material.uniforms.uFogDensity.value = theme.fogDensity;
-  if (envTexture !== undefined) {
-    material.uniforms.uEnvMap.value = envTexture;
-    material.uniforms.uHasEnvMap.value = envTexture ? 1.0 : 0.0;
-  }
 }

@@ -9,13 +9,21 @@ export interface ShellColors {
 }
 
 /**
- * Procedural 3D Olympic 1x Single Scull Racing Shell with articulated animated rower
- * and feathered/squared sculling oars.
+ * Procedural 3D Olympic 1x Single Scull Racing Shell (v1.2 Sculpted Model)
+ *
+ * Features:
+ *  - Sculpted V-keel racing hull with black carbon bow/stern deck tips, recessed cockpit with
+ *    angled coaming rim & wave deflector, white rubber bow ball, and painted bow number fin.
+ *  - Authentic 3-stay tubular euro rigger with swivel oarlock gates, carbon sculling oars with
+ *    buttons/collars, and asymmetrical striped Hatchet blades.
+ *  - Anatomically proportioned sculpted rower facing the stern (+Z) with fitted racing unisuit,
+ *    contrast race bib, sculpted head/hair/shades, rowing shoes on the foot stretcher, and real
+ *    analytical 2-bone IK for both arms (locked onto the moving oar handles) and legs.
  *
  * Coordinate convention:
  *   Boat travels forward toward -Z (bow is at -Z, stern is at +Z).
- *   Rower sits facing +Z (toward the stern), pulling handles toward -Z on the drive,
- *   which sweeps the oar blades through the water toward +Z and propels the hull toward -Z!
+ *   Rower sits facing +Z (toward the stern), pushing off the foot stretcher (+Z) and pulling the
+ *   handles toward -Z (bow), sweeping the oar blades from bow (-Z) to stern (+Z) through the water!
  */
 export class RowingShell3D {
   public readonly root = new THREE.Group();
@@ -24,14 +32,31 @@ export class RowingShell3D {
   // Articulated rower & sliding seat parts
   private readonly seatGroup = new THREE.Group();
   private readonly torsoPivot = new THREE.Group();
-  private readonly leftUpperLeg = new THREE.Mesh();
-  private readonly rightUpperLeg = new THREE.Mesh();
-  private readonly leftLowerLeg = new THREE.Mesh();
-  private readonly rightLowerLeg = new THREE.Mesh();
-  private readonly leftArmGroup = new THREE.Group();
-  private readonly rightArmGroup = new THREE.Group();
+  private readonly headGroup = new THREE.Group();
 
-  // Port (left, -X) and Starboard (right, +X) oarlocks & oars
+  // Shoulder sockets inside torsoPivot for live 2-bone arm IK
+  private readonly leftShoulderSocket = new THREE.Object3D();
+  private readonly rightShoulderSocket = new THREE.Object3D();
+
+  // Sculpted 2-bone arm meshes (placed in hullGroup space via analytical IK)
+  private readonly leftUpperArm = new THREE.Group();
+  private readonly rightUpperArm = new THREE.Group();
+  private readonly leftForearm = new THREE.Group();
+  private readonly rightForearm = new THREE.Group();
+  private readonly leftElbowJoint = new THREE.Mesh();
+  private readonly rightElbowJoint = new THREE.Mesh();
+  private readonly leftHand = new THREE.Mesh();
+  private readonly rightHand = new THREE.Mesh();
+
+  // Sculpted 2-bone leg meshes (placed in hullGroup space via analytical IK)
+  private readonly leftUpperLeg = new THREE.Group();
+  private readonly rightUpperLeg = new THREE.Group();
+  private readonly leftLowerLeg = new THREE.Group();
+  private readonly rightLowerLeg = new THREE.Group();
+  private readonly leftKneeJoint = new THREE.Mesh();
+  private readonly rightKneeJoint = new THREE.Mesh();
+
+  // Port (-X, rower's right hand when facing +Z) and Starboard (+X, rower's left hand) oars
   private readonly portOarSweep = new THREE.Group();
   private readonly portOarPitch = new THREE.Group();
   private readonly portOarRoll = new THREE.Group();
@@ -39,7 +64,11 @@ export class RowingShell3D {
   private readonly stbdOarPitch = new THREE.Group();
   private readonly stbdOarRoll = new THREE.Group();
 
-  // Blade tip world-position helpers for splash particles
+  // Handle grip IK target markers (children of oar roll groups)
+  private readonly portHandleTarget = new THREE.Object3D();
+  private readonly stbdHandleTarget = new THREE.Object3D();
+
+  // Blade tip & bow world-position helpers for splash particles
   private readonly portBladeTip = new THREE.Object3D();
   private readonly stbdBladeTip = new THREE.Object3D();
   private readonly bowTip = new THREE.Object3D();
@@ -53,8 +82,22 @@ export class RowingShell3D {
   private surgeVisual = 0;
   private wasDriving = false;
 
-  private readonly _tmpVecA = new THREE.Vector3();
-  private readonly _tmpVecB = new THREE.Vector3();
+  // Reusable scratch vectors (zero per-frame allocations)
+  private readonly _vUp = new THREE.Vector3(0, 1, 0);
+  private readonly _vA = new THREE.Vector3();
+  private readonly _vB = new THREE.Vector3();
+  private readonly _vDir = new THREE.Vector3();
+  private readonly _vPole = new THREE.Vector3();
+  private readonly _vMid = new THREE.Vector3();
+  private readonly _vBend = new THREE.Vector3();
+  private readonly _vPerp = new THREE.Vector3();
+  private readonly _vShoulderL = new THREE.Vector3();
+  private readonly _vShoulderR = new THREE.Vector3();
+  private readonly _vHandlePort = new THREE.Vector3();
+  private readonly _vHandleStbd = new THREE.Vector3();
+  private readonly _vJoint = new THREE.Vector3();
+  private readonly _invHullMat = new THREE.Matrix4();
+
   private ghostVisualActive = false;
   private readonly savedMaterials = new Map<
     THREE.Material,
@@ -65,7 +108,10 @@ export class RowingShell3D {
     this.root.add(this.hullGroup);
     this.buildHull(colors, laneNumber);
     this.buildRiggerAndOars(colors);
-    this.buildRower(colors);
+    this.buildRower(colors, laneNumber);
+
+    // Pose cleanly at mid-drive on construction so even static previews look athletic
+    this.poseAtPhase(0.45, 0.85, 0.0);
   }
 
   /**
@@ -110,169 +156,388 @@ export class RowingShell3D {
     });
   }
 
+  private createBowNumberTexture(laneNumber: number, accentHex: string): THREE.CanvasTexture {
+    const canvas = document.createElement('canvas');
+    canvas.width = 128;
+    canvas.height = 128;
+    const ctx = canvas.getContext('2d')!;
+    ctx.fillStyle = '#f8fafc';
+    ctx.fillRect(0, 0, 128, 128);
+    ctx.fillStyle = accentHex;
+    ctx.fillRect(0, 0, 128, 20);
+    ctx.strokeStyle = '#1e293b';
+    ctx.lineWidth = 6;
+    ctx.strokeRect(3, 3, 122, 122);
+    ctx.fillStyle = '#0f172a';
+    ctx.font = '900 76px system-ui, -apple-system, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(String(laneNumber), 64, 74);
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    return tex;
+  }
+
+  private createBibTexture(laneNumber: number, vestHex: string): THREE.CanvasTexture {
+    const canvas = document.createElement('canvas');
+    canvas.width = 256;
+    canvas.height = 128;
+    const ctx = canvas.getContext('2d')!;
+    ctx.fillStyle = vestHex;
+    ctx.fillRect(0, 0, 256, 128);
+    // Crisp white racing bib on BOTH front (+Z, u=0.5 -> x=128) and back (-Z, u=0/1 -> x=0/256)
+    const drawBibAt = (cx: number) => {
+      ctx.fillStyle = '#f8fafc';
+      ctx.fillRect(cx - 34, 24, 68, 72);
+      ctx.strokeStyle = 'rgba(15,23,42,0.18)';
+      ctx.lineWidth = 3;
+      ctx.strokeRect(cx - 34, 24, 68, 72);
+      ctx.fillStyle = '#0f172a';
+      ctx.font = '800 40px system-ui, -apple-system, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(`0${laneNumber}`, cx, 61);
+    };
+    drawBibAt(128); // Front chest (+Z)
+    drawBibAt(0); // Back seam wrap left
+    drawBibAt(256); // Back seam wrap right
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    return tex;
+  }
+
   private buildHull(colors: ShellColors, laneNumber: number): void {
     const hullMat = new THREE.MeshPhysicalMaterial({
       color: new THREE.Color(colors.hullPrimary),
-      roughness: 0.2,
+      roughness: 0.16,
       metalness: 0.08,
-      clearcoat: 0.72,
-      clearcoatRoughness: 0.14,
+      clearcoat: 0.85,
+      clearcoatRoughness: 0.12,
     });
-    const stripeMat = new THREE.MeshStandardMaterial({
+    const stripeMat = new THREE.MeshPhysicalMaterial({
       color: new THREE.Color(colors.hullStripe),
-      roughness: 0.3,
-      metalness: 0.15,
+      roughness: 0.22,
+      metalness: 0.12,
+      clearcoat: 0.65,
     });
     const carbonMat = new THREE.MeshStandardMaterial({
-      color: 0x1c2128,
-      roughness: 0.45,
+      color: 0x181d25,
+      roughness: 0.36,
       metalness: 0.35,
     });
+    const cockpitInnerMat = new THREE.MeshStandardMaterial({
+      color: 0x10141b,
+      roughness: 0.68,
+      metalness: 0.18,
+    });
     const metalMat = new THREE.MeshStandardMaterial({
-      color: 0xd0d7de,
-      roughness: 0.3,
-      metalness: 0.78,
+      color: 0xdbe2ea,
+      roughness: 0.24,
+      metalness: 0.82,
     });
 
-    // Sleek 8.2m tapered single scull hull built from lofted stations
-    const hullLen = 8.2;
-    const segmentsZ = 24;
-    const radialSegs = 12;
+    // 1. Sleek 8.4m lofted single scull hull with sharp V-keel, flat decks & carbon bow/stern tips
+    const hullLen = 8.4;
+    const segmentsZ = 44;
+    const radialSegs = 18;
     const geom = new THREE.CylinderGeometry(1, 1, hullLen, radialSegs, segmentsZ, false);
     geom.rotateX(Math.PI / 2);
 
+    const baseHullCol = new THREE.Color(colors.hullPrimary);
+    const carbonTipCol = new THREE.Color(0x161b22);
     const pos = geom.attributes.position;
-    for (let i = 0; i < pos.count; i++) {
-      const z = pos.getZ(i); // -4.1 (bow) to +4.1 (stern)
-      const t = z / (hullLen * 0.5); // -1..+1
-      // Pointed bow & stern taper profile
-      const widthProfile = Math.pow(Math.max(0.015, 1 - t * t), 0.72);
-      const beamHalf = 0.24 * widthProfile;
-      const depth = 0.17 * Math.pow(Math.max(0.04, 1 - t * t), 0.55);
+    const vColors = new Float32Array(pos.count * 3);
 
-      const x = pos.getX(i) * beamHalf;
+    for (let i = 0; i < pos.count; i++) {
+      const z = pos.getZ(i); // -4.2 (bow) to +4.2 (stern)
+      const t = z / (hullLen * 0.5); // -1..+1
+      const t2 = t * t;
+      const widthProfile = Math.pow(Math.max(0.008, 1 - t2), 0.78);
+      const beamHalf = 0.255 * widthProfile;
+      const depth = 0.185 * Math.pow(Math.max(0.025, 1 - t2), 0.52);
+
+      let x = pos.getX(i) * beamHalf;
       let y = pos.getY(i) * depth;
-      // Flatten top deck slightly and sharpen keel bottom
+      const origY = pos.getY(i);
+
       if (y > 0) {
-        y *= 0.55;
+        const inCockpit = z > -0.62 && z < 0.90 && Math.abs(x) < beamHalf * 0.78;
+        y = inCockpit ? 0.035 : y * 0.48 + 0.038;
       } else {
-        y *= 1.15;
+        y *= 1.18;
+        x *= 0.94;
       }
-      // Subtle bow sheer rise
-      const sheer = Math.max(0, -t - 0.3) * 0.08;
-      pos.setXYZ(i, x, y + 0.09 + sheer, z);
+
+      const bowSheer = Math.max(0, -t - 0.28) * 0.09;
+      const sternSheer = Math.max(0, t - 0.45) * 0.045;
+      pos.setXYZ(i, x, y + 0.095 + bowSheer + sternSheer, z);
+
+      // Paint crisp angled black carbon canvas tips at bow (-Z) and stern (+Z), matching reference!
+      const isCarbonTip =
+        (z < -3.05 && origY > -0.15) ||
+        (z > 3.05 && origY > -0.25) ||
+        (z > 2.65 && origY > 0.38);
+      const c = isCarbonTip ? carbonTipCol : baseHullCol;
+      vColors[i * 3] = c.r;
+      vColors[i * 3 + 1] = c.g;
+      vColors[i * 3 + 2] = c.b;
     }
+    geom.setAttribute('color', new THREE.BufferAttribute(vColors, 3));
     geom.computeVertexNormals();
+
+    hullMat.color.setHex(0xffffff);
+    hullMat.vertexColors = true;
 
     const hullMesh = new THREE.Mesh(geom, hullMat);
     hullMesh.castShadow = true;
     hullMesh.receiveShadow = true;
     this.hullGroup.add(hullMesh);
 
-    // Racing deck accent stripe
-    const stripeGeom = new THREE.BoxGeometry(0.11, 0.02, 5.2);
-    const stripeMesh = new THREE.Mesh(stripeGeom, stripeMat);
-    stripeMesh.position.set(0, 0.185, -0.3);
-    this.hullGroup.add(stripeMesh);
+    // 2. Seamless sleek cockpit coaming rim (no protruding corner sticks)
+    const rimShape = new THREE.Shape();
+    rimShape.moveTo(0, -0.78);
+    rimShape.quadraticCurveTo(0.245, -0.52, 0.245, 0.14);
+    rimShape.quadraticCurveTo(0.245, 0.78, 0, 1.06);
+    rimShape.quadraticCurveTo(-0.245, 0.78, -0.245, 0.14);
+    rimShape.quadraticCurveTo(-0.245, -0.52, 0, -0.78);
 
-    // Recessed dark carbon cockpit
-    const cockpit = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.05, 1.85), carbonMat);
-    cockpit.position.set(0, 0.175, 0.05);
-    this.hullGroup.add(cockpit);
+    const rimHole = new THREE.Path();
+    rimHole.moveTo(0, -0.70);
+    rimHole.quadraticCurveTo(0.205, -0.46, 0.205, 0.14);
+    rimHole.quadraticCurveTo(0.205, 0.72, 0, 0.98);
+    rimHole.quadraticCurveTo(-0.205, 0.72, -0.205, 0.14);
+    rimHole.quadraticCurveTo(-0.205, -0.46, 0, -0.70);
+    rimShape.holes.push(rimHole);
 
-    // Aluminum slide tracks
+    const coamingGeom = new THREE.ExtrudeGeometry(rimShape, {
+      depth: 0.036,
+      bevelEnabled: true,
+      bevelThickness: 0.006,
+      bevelSize: 0.006,
+      bevelSegments: 2,
+    });
+    coamingGeom.rotateX(Math.PI / 2);
+    const coamingMesh = new THREE.Mesh(coamingGeom, stripeMat);
+    coamingMesh.position.set(0, 0.232, 0);
+    this.hullGroup.add(coamingMesh);
+
+    // 3. Recessed dark carbon cockpit floor
+    const cockpitFloor = new THREE.Mesh(new THREE.BoxGeometry(0.35, 0.04, 1.56), cockpitInnerMat);
+    cockpitFloor.position.set(0, 0.155, 0.14);
+    this.hullGroup.add(cockpitFloor);
+
+    // 5. Twin polished aluminum slide tracks
     for (const sx of [-0.11, 0.11]) {
       const rail = new THREE.Mesh(new THREE.BoxGeometry(0.016, 0.018, 0.88), metalMat);
-      rail.position.set(sx, 0.205, 0.02);
+      rail.position.set(sx, 0.19, 0.02);
       this.hullGroup.add(rail);
     }
 
-    // Foot stretcher angled plate (toward bow, -Z)
-    const stretcher = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.16, 0.03), carbonMat);
-    stretcher.position.set(0, 0.23, -0.58);
-    stretcher.rotation.x = 0.52;
+    // 6. Angled carbon foot stretcher plate + strapped racing rowing shoes (at +Z stern side)
+    const stretcher = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.18, 0.026), carbonMat);
+    stretcher.position.set(0, 0.23, 0.68);
+    stretcher.rotation.x = -0.56;
     this.hullGroup.add(stretcher);
 
-    // White rubber safety bow ball
+    const shoeMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.55 });
+    const shoeTrimMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.45 });
+    for (const side of [-1, 1]) {
+      const shoeGroup = new THREE.Group();
+      shoeGroup.position.set(side * 0.082, 0.24, 0.65);
+      shoeGroup.rotation.x = -0.56;
+
+      const sole = new THREE.Mesh(new THREE.BoxGeometry(0.075, 0.21, 0.042), shoeMat);
+      shoeGroup.add(sole);
+      const toe = new THREE.Mesh(new THREE.SphereGeometry(0.042, 8, 6), shoeMat);
+      toe.scale.set(0.95, 1.1, 0.8);
+      toe.position.set(0, 0.09, -0.015);
+      shoeGroup.add(toe);
+      const strap = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.032, 0.052), shoeTrimMat);
+      strap.position.set(0, 0.02, -0.012);
+      shoeGroup.add(strap);
+      this.hullGroup.add(shoeGroup);
+    }
+
+    // 7. White rubber safety bow ball (FISA regulation)
     const bowBall = new THREE.Mesh(
-      new THREE.SphereGeometry(0.042, 10, 8),
-      new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.4 })
+      new THREE.SphereGeometry(0.046, 12, 10),
+      new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.35 })
     );
-    bowBall.position.set(0, 0.15, -hullLen * 0.5 - 0.02);
+    bowBall.position.set(0, 0.175, -hullLen * 0.5 - 0.025);
     this.hullGroup.add(bowBall);
 
-    // Bow lane number card
-    const numCard = new THREE.Mesh(
-      new THREE.BoxGeometry(0.015, 0.14, 0.16),
-      new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.5 })
-    );
-    numCard.position.set(0, 0.24, -3.2);
+    // 8. Tall FISA Bow Number Card with crisp printed lane number (like reference!)
+    const numTex = this.createBowNumberTexture(laneNumber, colors.hullStripe);
+    const cardEdgeMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.45 });
+    const cardFaceMat = new THREE.MeshStandardMaterial({ map: numTex, roughness: 0.4 });
+    const numCard = new THREE.Mesh(new THREE.BoxGeometry(0.016, 0.19, 0.20), [
+      cardFaceMat,
+      cardFaceMat,
+      cardEdgeMat,
+      cardEdgeMat,
+      cardEdgeMat,
+      cardEdgeMat,
+    ]);
+    numCard.position.set(0, 0.295, -3.32);
+    numCard.castShadow = true;
     this.hullGroup.add(numCard);
 
-    // Subtle colored lane indicator dot on bow card
-    const badge = new THREE.Mesh(
-      new THREE.BoxGeometry(0.022, 0.05, 0.08),
-      stripeMat
-    );
-    badge.position.set(0, 0.24, -3.2);
-    this.hullGroup.add(badge);
-
-    // Stern skeg fin
-    const fin = new THREE.Mesh(new THREE.BoxGeometry(0.014, 0.14, 0.28), carbonMat);
-    fin.position.set(0, -0.02, 2.8);
+    // 9. Carbon skeg fin underneath stern
+    const fin = new THREE.Mesh(new THREE.BoxGeometry(0.014, 0.15, 0.30), carbonMat);
+    fin.position.set(0, -0.02, 2.85);
     this.hullGroup.add(fin);
 
-    this.bowTip.position.set(0, 0.06, -hullLen * 0.5);
+    this.bowTip.position.set(0, 0.08, -hullLen * 0.5);
     this.hullGroup.add(this.bowTip);
+  }
 
-    // Silence unused param lint cleanly
-    void laneNumber;
+  private buildTubeBetween(
+    parent: THREE.Object3D,
+    p1: THREE.Vector3,
+    p2: THREE.Vector3,
+    radius: number,
+    mat: THREE.Material
+  ): THREE.Mesh {
+    const dir = p2.clone().sub(p1);
+    const len = dir.length();
+    const mesh = new THREE.Mesh(new THREE.CylinderGeometry(radius, radius, len, 8), mat);
+    mesh.position.copy(p1).lerp(p2, 0.5);
+    mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.normalize());
+    mesh.castShadow = true;
+    parent.add(mesh);
+    return mesh;
+  }
+
+  private createHatchetBladeMesh(
+    side: -1 | 1,
+    bladeAccent: string
+  ): THREE.Group {
+    const group = new THREE.Group();
+
+    // Authentic Concept2 Smoothie2 / Fat2 asymmetrical hatchet blade silhouette
+    const shape = new THREE.Shape();
+    shape.moveTo(0, -0.025);
+    shape.lineTo(0.14, -0.048);
+    shape.quadraticCurveTo(0.36, -0.095, 0.52, -0.082);
+    shape.lineTo(0.55, 0.085);
+    shape.quadraticCurveTo(0.30, 0.105, 0.12, 0.048);
+    shape.lineTo(0, 0.025);
+    shape.closePath();
+
+    const bladeGeom = new THREE.ExtrudeGeometry(shape, {
+      depth: 0.012,
+      bevelEnabled: true,
+      bevelThickness: 0.003,
+      bevelSize: 0.003,
+      bevelSegments: 2,
+    });
+    bladeGeom.translate(0, 0, -0.006);
+
+    const bladeWhiteMat = new THREE.MeshPhysicalMaterial({
+      color: 0xf8fafc,
+      roughness: 0.25,
+      metalness: 0.05,
+      clearcoat: 0.65,
+    });
+    const bladeAccentMat = new THREE.MeshStandardMaterial({
+      color: new THREE.Color(bladeAccent),
+      roughness: 0.28,
+      metalness: 0.08,
+    });
+    const bladeNavyMat = new THREE.MeshStandardMaterial({
+      color: 0x1d4ed8,
+      roughness: 0.32,
+      metalness: 0.1,
+    });
+
+    const bladeMesh = new THREE.Mesh(bladeGeom, bladeWhiteMat);
+    bladeMesh.castShadow = true;
+    if (side === -1) {
+      bladeMesh.scale.x = -1;
+    }
+    group.add(bladeMesh);
+
+    // Crisp racing diagonal tip stripes (red/gold + navy double chevron like the reference image!)
+    const stripe1 = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.168, 0.022), bladeAccentMat);
+    stripe1.position.set(side * 0.42, 0.0, 0);
+    stripe1.rotation.z = side * 0.16;
+    group.add(stripe1);
+
+    const stripe2 = new THREE.Mesh(new THREE.BoxGeometry(0.036, 0.168, 0.022), bladeNavyMat);
+    stripe2.position.set(side * 0.48, 0.0, 0);
+    stripe2.rotation.z = side * 0.16;
+    group.add(stripe2);
+
+    return group;
   }
 
   private buildRiggerAndOars(colors: ShellColors): void {
     const riggerMat = new THREE.MeshStandardMaterial({
-      color: 0xd8dee6,
-      roughness: 0.28,
-      metalness: 0.75,
+      color: 0xeef2f7,
+      roughness: 0.24,
+      metalness: 0.65,
+    });
+    const gateMat = new THREE.MeshStandardMaterial({
+      color: 0x1e2430,
+      roughness: 0.4,
+      metalness: 0.35,
     });
     const shaftMat = new THREE.MeshStandardMaterial({
-      color: 0x15181e,
-      roughness: 0.35,
-      metalness: 0.25,
+      color: 0x14181f,
+      roughness: 0.32,
+      metalness: 0.28,
     });
     const gripMat = new THREE.MeshStandardMaterial({
-      color: 0x2b6cb0,
-      roughness: 0.75,
+      color: 0x2563eb,
+      roughness: 0.72,
     });
-    const bladeMat = new THREE.MeshStandardMaterial({
-      color: new THREE.Color(colors.bladeAccent),
-      roughness: 0.32,
-      metalness: 0.08,
-    });
-    const bladeWhiteMat = new THREE.MeshStandardMaterial({
-      color: 0xf4f7fb,
-      roughness: 0.35,
+    const collarMat = new THREE.MeshStandardMaterial({
+      color: 0x334155,
+      roughness: 0.45,
+      metalness: 0.3,
     });
 
-    // Bow-mounted carbon/alloy wing rigger spanning 1.60m across the hull
-    const wingSpan = 1.62;
-    const wing = new THREE.Mesh(new THREE.BoxGeometry(wingSpan, 0.032, 0.065), riggerMat);
-    wing.position.set(0, 0.31, -0.26);
-    wing.castShadow = true;
-    this.hullGroup.add(wing);
+    const pinHalfSpan = 0.82;
+    const pinY = 0.42;
+    const pinZ = 0.26; // Rigger pin positioned slightly sternward of seat travel center
 
-    // Wing diagonal stays back to gunwales
+    // Authentic 3-stay tubular euro rigger on both sides (matching reference!)
     for (const side of [-1, 1]) {
-      const stay = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.65, 6), riggerMat);
-      stay.position.set(side * 0.44, 0.26, -0.14);
-      stay.rotation.z = side * 1.24;
-      stay.rotation.y = side * 0.38;
-      this.hullGroup.add(stay);
+      const pinBottom = new THREE.Vector3(side * pinHalfSpan, pinY - 0.04, pinZ);
 
-      // Oarlock pin
-      const pin = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.014, 0.11, 8), riggerMat);
-      pin.position.set(side * (wingSpan * 0.5), 0.35, -0.26);
+      // Front (bow-ward) stay
+      this.buildTubeBetween(
+        this.hullGroup,
+        new THREE.Vector3(side * 0.215, 0.21, pinZ - 0.48),
+        pinBottom,
+        0.011,
+        riggerMat
+      );
+      // Rear (stern-ward) stay
+      this.buildTubeBetween(
+        this.hullGroup,
+        new THREE.Vector3(side * 0.215, 0.21, pinZ + 0.42),
+        pinBottom,
+        0.011,
+        riggerMat
+      );
+      // Lower diagonal brace
+      this.buildTubeBetween(
+        this.hullGroup,
+        new THREE.Vector3(side * 0.20, 0.15, pinZ - 0.02),
+        pinBottom,
+        0.009,
+        riggerMat
+      );
+
+      // Vertical oarlock pin + dark swivel oarlock gate (exact reference detail)
+      const pin = new THREE.Mesh(new THREE.CylinderGeometry(0.011, 0.011, 0.11, 8), riggerMat);
+      pin.position.set(side * pinHalfSpan, pinY, pinZ);
       this.hullGroup.add(pin);
+
+      const gate = new THREE.Mesh(new THREE.BoxGeometry(0.045, 0.068, 0.042), gateMat);
+      gate.position.set(side * pinHalfSpan, pinY + 0.012, pinZ);
+      this.hullGroup.add(gate);
     }
 
     const createOarRig = (
@@ -280,137 +545,446 @@ export class RowingShell3D {
       sweepGroup: THREE.Group,
       pitchGroup: THREE.Group,
       rollGroup: THREE.Group,
+      handleTarget: THREE.Object3D,
       bladeTipHelper: THREE.Object3D
     ) => {
-      // Pivot located at the oarlock pin
-      sweepGroup.position.set(side * (wingSpan * 0.5), 0.37, -0.26);
+      sweepGroup.position.set(side * pinHalfSpan, pinY + 0.01, pinZ);
       sweepGroup.add(pitchGroup);
       pitchGroup.add(rollGroup);
       this.hullGroup.add(sweepGroup);
 
-      // Total scull length ~2.88m: inboard 0.86m (toward boat centerline), outboard 2.02m
-      const inboard = 0.86;
-      const outboard = 2.02;
-      const totalLen = inboard + outboard;
+      // Standard FISA scull: 0.87m inboard, 2.04m outboard (2.91m total)
+      const inboard = 0.87;
+      const outboard = 2.04;
+      const shaftLen = inboard + outboard - 0.42;
+
       const shaft = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.014, 0.018, totalLen, 8),
+        new THREE.CylinderGeometry(0.013, 0.018, shaftLen, 10),
         shaftMat
       );
       shaft.rotation.z = Math.PI / 2;
-      shaft.position.set(side * ((outboard - inboard) * 0.5), 0, 0);
+      shaft.position.set(side * ((outboard - 0.42 - inboard) * 0.5), 0, 0);
       shaft.castShadow = true;
       rollGroup.add(shaft);
 
-      // Handle grip (inboard end)
-      const grip = new THREE.Mesh(new THREE.CylinderGeometry(0.019, 0.019, 0.22, 8), gripMat);
+      // Oar sleeve + button collar seated right against the oarlock swivel gate
+      const sleeve = new THREE.Mesh(new THREE.CylinderGeometry(0.023, 0.023, 0.16, 10), collarMat);
+      sleeve.rotation.z = Math.PI / 2;
+      sleeve.position.set(0, 0, 0);
+      rollGroup.add(sleeve);
+
+      const button = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.036, 0.022, 12), gateMat);
+      button.rotation.z = Math.PI / 2;
+      button.position.set(-side * 0.05, 0, 0);
+      rollGroup.add(button);
+
+      // Textured ergonomic sculling handle grip
+      const grip = new THREE.Mesh(new THREE.CylinderGeometry(0.019, 0.018, 0.22, 10), gripMat);
       grip.rotation.z = Math.PI / 2;
       grip.position.set(-side * (inboard - 0.11), 0, 0);
       rollGroup.add(grip);
 
-      // Hatchet blade at outboard tip (vertical when roll = 0, flat/feathered when roll = PI/2)
-      const blade = new THREE.Mesh(new THREE.BoxGeometry(0.52, 0.18, 0.016), bladeMat);
-      blade.position.set(side * (outboard - 0.12), -0.02, 0);
-      blade.castShadow = true;
-      rollGroup.add(blade);
+      // Exact grip center target for hand IK (subtle vertical crossover offset: port slightly higher)
+      handleTarget.position.set(-side * (inboard - 0.11), side === -1 ? 0.016 : -0.012, 0);
+      rollGroup.add(handleTarget);
 
-      // Crisp white racing tip stripe on blade
-      const tipStripe = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.184, 0.018), bladeWhiteMat);
-      tipStripe.position.set(side * (outboard + 0.06), -0.02, 0);
-      rollGroup.add(tipStripe);
+      // Sculpted asymmetrical striped Hatchet blade
+      const bladeGroup = this.createHatchetBladeMesh(side, colors.bladeAccent);
+      bladeGroup.position.set(side * (outboard - 0.44), -0.015, 0);
+      rollGroup.add(bladeGroup);
 
-      bladeTipHelper.position.set(side * (outboard + 0.05), -0.06, 0);
+      bladeTipHelper.position.set(side * (outboard + 0.05), -0.05, 0);
       rollGroup.add(bladeTipHelper);
     };
 
-    createOarRig(-1, this.portOarSweep, this.portOarPitch, this.portOarRoll, this.portBladeTip);
-    createOarRig(1, this.stbdOarSweep, this.stbdOarPitch, this.stbdOarRoll, this.stbdBladeTip);
+    createOarRig(
+      -1,
+      this.portOarSweep,
+      this.portOarPitch,
+      this.portOarRoll,
+      this.portHandleTarget,
+      this.portBladeTip
+    );
+    createOarRig(
+      1,
+      this.stbdOarSweep,
+      this.stbdOarPitch,
+      this.stbdOarRoll,
+      this.stbdHandleTarget,
+      this.stbdBladeTip
+    );
   }
 
-  private buildRower(colors: ShellColors): void {
-    const skinMat = new THREE.MeshStandardMaterial({ color: 0xe2b494, roughness: 0.65 });
-    const jerseyMat = new THREE.MeshStandardMaterial({
-      color: new THREE.Color(colors.jerseyColor),
-      roughness: 0.58,
-    });
-    const shortsMat = new THREE.MeshStandardMaterial({ color: 0x18202c, roughness: 0.72 });
-    const capMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.5 });
-    const seatMat = new THREE.MeshStandardMaterial({ color: 0x11151c, roughness: 0.45 });
+  /**
+   * Build a sculpted tapered anatomical limb segment oriented along +Y from y=0 to y=length.
+   */
+  private buildSculptedLimb(
+    targetGroup: THREE.Group,
+    length: number,
+    rStart: number,
+    rMid: number,
+    rEnd: number,
+    primaryMat: THREE.Material,
+    secondaryMat?: THREE.Material,
+    splitRatio = 0.42
+  ): void {
+    if (!secondaryMat) {
+      const pts = [
+        new THREE.Vector2(Math.max(0.008, rStart * 0.85), 0),
+        new THREE.Vector2(rStart, length * 0.12),
+        new THREE.Vector2(rMid, length * 0.45),
+        new THREE.Vector2(rEnd * 1.08, length * 0.85),
+        new THREE.Vector2(Math.max(0.008, rEnd * 0.82), length),
+      ];
+      const geom = new THREE.LatheGeometry(pts, 10);
+      const mesh = new THREE.Mesh(geom, primaryMat);
+      mesh.castShadow = true;
+      targetGroup.add(mesh);
+      return;
+    }
 
-    // Sliding seat base
-    this.seatGroup.position.set(0, 0.24, 0.05);
+    // Two-tone limb (e.g. sleeve + bare skin, or unisuit shorts + bare knee, or calf + white sock)
+    const splitY = length * splitRatio;
+    const upperPts = [
+      new THREE.Vector2(Math.max(0.01, rStart * 0.88), 0),
+      new THREE.Vector2(rStart * 1.04, splitY * 0.35),
+      new THREE.Vector2(THREE.MathUtils.lerp(rStart, rMid, 0.85), splitY),
+    ];
+    const upperMesh = new THREE.Mesh(new THREE.LatheGeometry(upperPts, 10), primaryMat);
+    upperMesh.castShadow = true;
+    targetGroup.add(upperMesh);
+
+    const lowerPts = [
+      new THREE.Vector2(THREE.MathUtils.lerp(rStart, rMid, 0.82), splitY),
+      new THREE.Vector2(rMid * 0.96, THREE.MathUtils.lerp(splitY, length, 0.35)),
+      new THREE.Vector2(rEnd * 1.04, length * 0.88),
+      new THREE.Vector2(Math.max(0.008, rEnd * 0.82), length),
+    ];
+    const lowerMesh = new THREE.Mesh(new THREE.LatheGeometry(lowerPts, 10), secondaryMat);
+    lowerMesh.castShadow = true;
+    targetGroup.add(lowerMesh);
+  }
+
+  private buildRower(colors: ShellColors, laneNumber: number): void {
+    const skinMat = new THREE.MeshStandardMaterial({ color: 0xe6b898, roughness: 0.62 });
+    const jerseyBaseColor = new THREE.Color(colors.jerseyColor);
+    const jerseyMat = new THREE.MeshStandardMaterial({
+      color: jerseyBaseColor,
+      roughness: 0.52,
+    });
+    // High-contrast racing vest/bib panel inspired by reference image
+    const vestHex =
+      laneNumber === 3 ? '#bef264' : laneNumber === 2 ? '#fde047' : '#e2e8f0';
+    const bibTex = this.createBibTexture(laneNumber, vestHex);
+    const bibMat = new THREE.MeshStandardMaterial({
+      map: bibTex,
+      roughness: 0.55,
+    });
+    const shortsMat = new THREE.MeshStandardMaterial({ color: 0x1d4ed8, roughness: 0.62 });
+    const sockMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.65 });
+    const hairColors = [0x3b2618, 0x2a1d15, 0xc82333, 0x6b4423];
+    const hairMat = new THREE.MeshStandardMaterial({
+      color: hairColors[(laneNumber - 1) % hairColors.length],
+      roughness: 0.56,
+    });
+    const shadesMat = new THREE.MeshStandardMaterial({
+      color: 0x0f172a,
+      roughness: 0.14,
+      metalness: 0.85,
+    });
+    const seatMat = new THREE.MeshStandardMaterial({ color: 0x14181f, roughness: 0.45 });
+
+    // 1. Contoured carbon sliding seat
+    this.seatGroup.position.set(0, 0.215, 0.02);
     this.hullGroup.add(this.seatGroup);
 
-    const seatPad = new THREE.Mesh(new THREE.BoxGeometry(0.27, 0.035, 0.22), seatMat);
+    const seatPad = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.032, 0.22), seatMat);
     this.seatGroup.add(seatPad);
 
-    // Pelvis / shorts
-    const pelvis = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.13, 0.2), shortsMat);
+    // 2. Sculpted pelvis / hip shorts block
+    const pelvis = new THREE.Mesh(new THREE.CapsuleGeometry(0.115, 0.10, 6, 12), shortsMat);
+    pelvis.rotation.z = Math.PI / 2;
+    pelvis.scale.set(1.0, 1.0, 0.88);
     pelvis.position.set(0, 0.08, 0);
     pelvis.castShadow = true;
     this.seatGroup.add(pelvis);
 
-    // Torso pivot (hinges forward toward -Z at catch, leans back toward +Z at finish)
-    this.torsoPivot.position.set(0, 0.12, 0.01);
+    // 3. Torso pivot (hinges forward toward +Z feet at catch, leans back toward -Z bow at finish)
+    this.torsoPivot.position.set(0, 0.115, -0.01);
     this.seatGroup.add(this.torsoPivot);
 
-    const torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.145, 0.34, 6, 10), jerseyMat);
-    torso.scale.set(1.12, 1.0, 0.78);
-    torso.position.set(0, 0.27, 0);
-    torso.castShadow = true;
-    this.torsoPivot.add(torso);
+    // Athletic tapered V-shape torso via LatheGeometry
+    const torsoPts = [
+      new THREE.Vector2(0.118, 0.0), // waist
+      new THREE.Vector2(0.128, 0.14), // lower ribs
+      new THREE.Vector2(0.160, 0.34), // broad chest / lats
+      new THREE.Vector2(0.144, 0.44), // upper shoulders
+      new THREE.Vector2(0.062, 0.48), // collar / traps
+    ];
+    const torsoGeom = new THREE.LatheGeometry(torsoPts, 16);
+    torsoGeom.scale(1.16, 1.0, 0.72);
+    const torsoMesh = new THREE.Mesh(torsoGeom, jerseyMat);
+    torsoMesh.castShadow = true;
+    this.torsoPivot.add(torsoMesh);
 
-    // Head + athletic rowing cap
-    const head = new THREE.Mesh(new THREE.SphereGeometry(0.112, 12, 10), skinMat);
-    head.position.set(0, 0.61, 0);
-    head.castShadow = true;
-    this.torsoPivot.add(head);
+    // Racing vest + crisp front/back white numbered bib contoured cleanly over torso (zero Z-clipping)
+    const bibPts = [
+      new THREE.Vector2(0.128, 0.09),
+      new THREE.Vector2(0.138, 0.16),
+      new THREE.Vector2(0.164, 0.34),
+      new THREE.Vector2(0.156, 0.40),
+    ];
+    const bibWrapGeom = new THREE.LatheGeometry(bibPts, 18);
+    bibWrapGeom.scale(1.175, 1.0, 0.745);
+    const bibWrap = new THREE.Mesh(bibWrapGeom, bibMat);
+    this.torsoPivot.add(bibWrap);
 
-    const capDome = new THREE.Mesh(
-      new THREE.SphereGeometry(0.118, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.55),
-      capMat
+    // Sculpted deltoid shoulder caps + sockets for 2-bone arm IK
+    for (const side of [-1, 1]) {
+      const shoulderCap = new THREE.Mesh(new THREE.SphereGeometry(0.068, 12, 10), jerseyMat);
+      shoulderCap.scale.set(1.0, 0.92, 0.92);
+      shoulderCap.position.set(side * 0.195, 0.405, 0.01);
+      shoulderCap.castShadow = true;
+      this.torsoPivot.add(shoulderCap);
+    }
+    this.leftShoulderSocket.position.set(0.20, 0.40, 0.015); // rower's left (+X when facing +Z)
+    this.rightShoulderSocket.position.set(-0.20, 0.40, 0.015); // rower's right (-X when facing +Z)
+    this.torsoPivot.add(this.leftShoulderSocket, this.rightShoulderSocket);
+
+    // 4. Sculpted Neck + Head + Athletic Swept Hair + Slim Curved Wraparound Sunglasses
+    this.headGroup.position.set(0, 0.475, 0.01);
+    this.torsoPivot.add(this.headGroup);
+
+    const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.046, 0.055, 0.095, 10), skinMat);
+    neck.position.set(0, 0.04, 0);
+    this.headGroup.add(neck);
+
+    const cranium = new THREE.Mesh(new THREE.SphereGeometry(0.102, 16, 14), skinMat);
+    cranium.scale.set(0.90, 1.10, 0.98);
+    cranium.position.set(0, 0.155, 0.008);
+    cranium.castShadow = true;
+    this.headGroup.add(cranium);
+
+    // Subtle nose & ears facing +Z (stern)
+    const nose = new THREE.Mesh(new THREE.ConeGeometry(0.015, 0.036, 6), skinMat);
+    nose.rotation.x = Math.PI * 0.5;
+    nose.position.set(0, 0.145, 0.106);
+    this.headGroup.add(nose);
+
+    for (const side of [-1, 1]) {
+      const ear = new THREE.Mesh(new THREE.SphereGeometry(0.020, 8, 6), skinMat);
+      ear.scale.set(0.50, 1.15, 0.72);
+      ear.position.set(side * 0.092, 0.15, 0.0);
+      this.headGroup.add(ear);
+    }
+
+    // Sleek fitted athletic hair crop swept back (matching the reference's clean sporty silhouette)
+    const hairCrown = new THREE.Mesh(
+      new THREE.SphereGeometry(0.105, 16, 12, 0, Math.PI * 2, 0, Math.PI * 0.52),
+      hairMat
     );
-    capDome.position.set(0, 0.625, 0);
-    this.torsoPivot.add(capDome);
+    hairCrown.scale.set(0.93, 1.08, 1.03);
+    hairCrown.position.set(0, 0.165, -0.006);
+    hairCrown.rotation.x = -0.30;
+    this.headGroup.add(hairCrown);
 
-    const visor = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.016, 0.1), capMat);
-    visor.position.set(0, 0.64, -0.11); // faces feet & oar handles (-Z)
-    this.torsoPivot.add(visor);
+    const hairSweep = new THREE.Mesh(new THREE.SphereGeometry(0.068, 12, 10), hairMat);
+    hairSweep.scale.set(1.18, 0.45, 1.15);
+    hairSweep.position.set(0, 0.242, 0.025);
+    hairSweep.rotation.x = -0.18;
+    this.headGroup.add(hairSweep);
 
-    // Articulated arms attached to shoulders
-    const armGeom = new THREE.CylinderGeometry(0.04, 0.034, 0.52, 8);
-    armGeom.translate(0, -0.26, 0);
+    // Slim curved wraparound sports lens (sits flush across brow without bulky block edges)
+    const shades = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.098, 0.096, 0.028, 14, 1, true, -Math.PI * 0.28, Math.PI * 0.56),
+      shadesMat
+    );
+    shades.position.set(0, 0.168, 0.012);
+    this.headGroup.add(shades);
 
-    const buildArm = (side: -1 | 1, armGroup: THREE.Group) => {
-      armGroup.position.set(side * 0.19, 0.44, 0.01);
-      const armMesh = new THREE.Mesh(armGeom, skinMat);
-      armMesh.castShadow = true;
-      armGroup.add(armMesh);
-      this.torsoPivot.add(armGroup);
-    };
-    buildArm(-1, this.leftArmGroup);
-    buildArm(1, this.rightArmGroup);
+    // 5. Sculpted 2-Bone Arms (short-sleeve upper arm + elbow + forearm + gripping fist)
+    this.buildSculptedLimb(this.leftUpperArm, 0.30, 0.056, 0.048, 0.040, jerseyMat, skinMat, 0.46);
+    this.buildSculptedLimb(this.rightUpperArm, 0.30, 0.056, 0.048, 0.040, jerseyMat, skinMat, 0.46);
+    this.buildSculptedLimb(this.leftForearm, 0.28, 0.042, 0.038, 0.028, skinMat);
+    this.buildSculptedLimb(this.rightForearm, 0.28, 0.042, 0.038, 0.028, skinMat);
 
-    // Articulated thighs & shins (positioned in hullGroup space to connect seat -> foot stretcher)
-    const thighGeom = new THREE.CylinderGeometry(0.056, 0.048, 0.44, 8);
-    const shinGeom = new THREE.CylinderGeometry(0.045, 0.036, 0.44, 8);
+    const elbowGeom = new THREE.SphereGeometry(0.040, 10, 8);
+    const handGeom = new THREE.SphereGeometry(0.038, 10, 8);
+    this.leftElbowJoint.geometry = elbowGeom;
+    this.leftElbowJoint.material = skinMat;
+    this.rightElbowJoint.geometry = elbowGeom;
+    this.rightElbowJoint.material = skinMat;
+    this.leftHand.geometry = handGeom;
+    this.leftHand.material = skinMat;
+    this.rightHand.geometry = handGeom;
+    this.rightHand.material = skinMat;
 
-    this.leftUpperLeg.geometry = thighGeom;
-    this.leftUpperLeg.material = shortsMat;
-    this.rightUpperLeg.geometry = thighGeom;
-    this.rightUpperLeg.material = shortsMat;
-    this.leftLowerLeg.geometry = shinGeom;
-    this.leftLowerLeg.material = skinMat;
-    this.rightLowerLeg.geometry = shinGeom;
-    this.rightLowerLeg.material = skinMat;
+    // 6. Sculpted 2-Bone Legs (unisuit thigh + bare lower thigh + knee + calf + white sock)
+    this.buildSculptedLimb(this.leftUpperLeg, 0.43, 0.076, 0.066, 0.052, shortsMat, skinMat, 0.56);
+    this.buildSculptedLimb(this.rightUpperLeg, 0.43, 0.076, 0.066, 0.052, shortsMat, skinMat, 0.56);
+    this.buildSculptedLimb(this.leftLowerLeg, 0.42, 0.050, 0.054, 0.034, skinMat, sockMat, 0.72);
+    this.buildSculptedLimb(this.rightLowerLeg, 0.42, 0.050, 0.054, 0.034, skinMat, sockMat, 0.72);
 
-    for (const m of [
+    const kneeGeom = new THREE.SphereGeometry(0.050, 10, 8);
+    this.leftKneeJoint.geometry = kneeGeom;
+    this.leftKneeJoint.material = skinMat;
+    this.rightKneeJoint.geometry = kneeGeom;
+    this.rightKneeJoint.material = skinMat;
+
+    this.hullGroup.add(
+      this.leftUpperArm,
+      this.rightUpperArm,
+      this.leftForearm,
+      this.rightForearm,
+      this.leftElbowJoint,
+      this.rightElbowJoint,
+      this.leftHand,
+      this.rightHand,
       this.leftUpperLeg,
       this.rightUpperLeg,
       this.leftLowerLeg,
       this.rightLowerLeg,
-    ]) {
-      m.castShadow = true;
-      this.hullGroup.add(m);
+      this.leftKneeJoint,
+      this.rightKneeJoint
+    );
+  }
+
+  /**
+   * Exact analytical 2-bone IK solver in hullGroup local space.
+   * Computes joint position (elbow or knee) given root, target, segment lengths, and pole direction.
+   */
+  private solveTwoBoneIK(
+    rootPos: THREE.Vector3,
+    targetPos: THREE.Vector3,
+    len1: number,
+    len2: number,
+    poleDir: THREE.Vector3,
+    jointOut: THREE.Vector3
+  ): void {
+    this._vDir.subVectors(targetPos, rootPos);
+    const rawDist = this._vDir.length();
+    const minDist = Math.abs(len1 - len2) + 0.02;
+    const maxDist = len1 + len2 - 0.008;
+    const d = THREE.MathUtils.clamp(rawDist, minDist, maxDist);
+
+    if (rawDist > 0.0001) {
+      this._vDir.divideScalar(rawDist);
+    } else {
+      this._vDir.set(0, 0, 1);
+    }
+
+    // Law of cosines for distance along root->target and perpendicular bend height
+    const a = (len1 * len1 - len2 * len2 + d * d) / (2 * d);
+    const h = Math.sqrt(Math.max(0, len1 * len1 - a * a));
+
+    // Project poleDir perpendicular to root->target
+    this._vPole.copy(poleDir).normalize();
+    const proj = this._vPole.dot(this._vDir);
+    this._vPerp.copy(this._vPole).addScaledVector(this._vDir, -proj);
+    if (this._vPerp.lengthSq() < 1e-6) {
+      this._vPerp.set(0, 1, 0);
+    } else {
+      this._vPerp.normalize();
+    }
+
+    jointOut
+      .copy(rootPos)
+      .addScaledVector(this._vDir, a)
+      .addScaledVector(this._vPerp, h);
+  }
+
+  private orientLimbGroup(
+    group: THREE.Group,
+    pStart: THREE.Vector3,
+    pEnd: THREE.Vector3,
+    restLength: number
+  ): void {
+    group.position.copy(pStart);
+    this._vBend.subVectors(pEnd, pStart);
+    const len = Math.max(0.05, this._vBend.length());
+    this._vBend.divideScalar(len);
+    group.quaternion.setFromUnitVectors(this._vUp, this._vBend);
+    group.scale.set(1, len / restLength, 1);
+  }
+
+  /**
+   * Apply full rowing pose (seat, torso, oars, 2-bone arm IK, and 2-bone leg IK) at normalized phase p (0..1).
+   */
+  public poseAtPhase(p: number, bladeDepth: number, bladeFeather: number): void {
+    // 1. Sliding seat slides along Z: +0.24 (catch near stern foot stretcher) -> -0.26 (finish toward bow)
+    const seatZ = THREE.MathUtils.lerp(0.24, -0.26, p);
+    this.seatGroup.position.z = seatZ;
+
+    // 2. Torso swing: +0.46 rad leaned forward toward feet (+Z) at catch -> -0.34 rad layback toward bow (-Z) at finish
+    const torsoT = THREE.MathUtils.smoothstep(p, 0.16, 0.92);
+    const torsoAngle = THREE.MathUtils.lerp(0.46, -0.34, torsoT);
+    this.torsoPivot.rotation.x = torsoAngle;
+    // Keep head gazing level toward the stern horizon
+    this.headGroup.rotation.x = -torsoAngle * 0.62;
+
+    // 3. Oar sweep:
+    // Catch (p=0): blades reach far toward BOW (-Z), handles reach forward toward rower's feet (+Z)
+    // Finish (p=1): blades sweep backward toward STERN (+Z), handles pull into rower's lower ribs (-Z)
+    const sweepAngle = THREE.MathUtils.lerp(-0.58, 0.50, p);
+    this.portOarSweep.rotation.y = sweepAngle;
+    this.stbdOarSweep.rotation.y = -sweepAngle;
+
+    // Blade dip (pitch): positive dipAngle dips outboard blades DOWN into the water & lifts handles UP to chest!
+    // Right-handed Z rotation: y' = x*sin(theta). Port outboard is -X (+theta -> y'<0); Stbd outboard is +X (-theta -> y'<0).
+    const dipAngle = THREE.MathUtils.lerp(-0.07, 0.15, bladeDepth);
+    this.portOarPitch.rotation.z = dipAngle;
+    this.stbdOarPitch.rotation.z = -dipAngle;
+
+    // Blade feathering (roll around shaft axis)
+    const featherRad = bladeFeather * (Math.PI * 0.48);
+    this.portOarRoll.rotation.x = featherRad;
+    this.stbdOarRoll.rotation.x = -featherRad;
+
+    // CRITICAL: Update from this.root downward so hullGroup.matrixWorld matches world positions at ANY lane/distance!
+    this.root.updateMatrixWorld(true);
+    this._invHullMat.copy(this.hullGroup.matrixWorld).invert();
+
+    this.leftShoulderSocket.getWorldPosition(this._vShoulderL).applyMatrix4(this._invHullMat);
+    this.rightShoulderSocket.getWorldPosition(this._vShoulderR).applyMatrix4(this._invHullMat);
+    this.stbdHandleTarget.getWorldPosition(this._vHandleStbd).applyMatrix4(this._invHullMat);
+    this.portHandleTarget.getWorldPosition(this._vHandlePort).applyMatrix4(this._invHullMat);
+
+    // 4. Analytical 2-Bone Arm IK:
+    // Rower faces +Z: rower's LEFT shoulder (+X) grips STARBOARD handle (+X oarlock);
+    // rower's RIGHT shoulder (-X) grips PORT handle (-X oarlock).
+    this._vMid.set(0.88, -0.22, -0.35); // Left elbow flares outward (+X) at athletic height
+    this.solveTwoBoneIK(this._vShoulderL, this._vHandleStbd, 0.30, 0.28, this._vMid, this._vJoint);
+    this.orientLimbGroup(this.leftUpperArm, this._vShoulderL, this._vJoint, 0.30);
+    this.orientLimbGroup(this.leftForearm, this._vJoint, this._vHandleStbd, 0.28);
+    this.leftElbowJoint.position.copy(this._vJoint);
+    this.leftHand.position.copy(this._vHandleStbd);
+
+    this._vMid.set(-0.88, -0.22, -0.35); // Right elbow flares outward (-X) at athletic height
+    this.solveTwoBoneIK(this._vShoulderR, this._vHandlePort, 0.30, 0.28, this._vMid, this._vJoint);
+    this.orientLimbGroup(this.rightUpperArm, this._vShoulderR, this._vJoint, 0.30);
+    this.orientLimbGroup(this.rightForearm, this._vJoint, this._vHandlePort, 0.28);
+    this.rightElbowJoint.position.copy(this._vJoint);
+    this.rightHand.position.copy(this._vHandlePort);
+
+    // 5. Analytical 2-Bone Leg IK (Hip on sliding seat -> Knee -> Rowing shoe at z = +0.62)
+    const hipY = 0.295;
+    const hipZ = seatZ + 0.05;
+    const ankleY = 0.24;
+    const ankleZ = 0.62;
+
+    for (const side of [-1, 1]) {
+      const upper = side === 1 ? this.leftUpperLeg : this.rightUpperLeg;
+      const lower = side === 1 ? this.leftLowerLeg : this.rightLowerLeg;
+      const knee = side === 1 ? this.leftKneeJoint : this.rightKneeJoint;
+
+      this._vA.set(side * 0.095, hipY, hipZ);
+      this._vB.set(side * 0.082, ankleY, ankleZ);
+      this._vMid.set(side * 0.14, 1.0, 0.08); // knees flex upward (+Y) and slightly outward
+      this.solveTwoBoneIK(this._vA, this._vB, 0.43, 0.42, this._vMid, this._vJoint);
+
+      this.orientLimbGroup(upper, this._vA, this._vJoint, 0.43);
+      this.orientLimbGroup(lower, this._vJoint, this._vB, 0.42);
+      knee.position.copy(this._vJoint);
     }
   }
 
@@ -437,7 +1011,6 @@ export class RowingShell3D {
     this.wasDriving = isDriving;
 
     if (strokeState === 'driving') {
-      // Pull from catch (0) to finish (1)
       this.strokePhase = Math.min(1, this.strokePhase + clampedDt * driveRate * 1.15);
       this.bladeDepth = THREE.MathUtils.lerp(this.bladeDepth, 1.0, Math.min(1, clampedDt * 22));
       this.bladeFeather = THREE.MathUtils.lerp(this.bladeFeather, 0.0, Math.min(1, clampedDt * 24));
@@ -446,10 +1019,8 @@ export class RowingShell3D {
       this.bladeDepth = THREE.MathUtils.lerp(this.bladeDepth, 0.15, Math.min(1, clampedDt * 18));
       this.bladeFeather = THREE.MathUtils.lerp(this.bladeFeather, 0.9, Math.min(1, clampedDt * 18));
     } else if (strokeState === 'recovery') {
-      // Smooth glide forward toward catch (0)
       this.strokePhase = Math.max(0, this.strokePhase - clampedDt * recoveryRate);
       this.bladeDepth = THREE.MathUtils.lerp(this.bladeDepth, 0.0, Math.min(1, clampedDt * 14));
-      // Square blades right before catch (phase < 0.2)
       const targetFeather = this.strokePhase < 0.18 ? 0.0 : 1.0;
       this.bladeFeather = THREE.MathUtils.lerp(
         this.bladeFeather,
@@ -457,73 +1028,16 @@ export class RowingShell3D {
         Math.min(1, clampedDt * 14)
       );
     } else {
-      // Idle / waiting: relax at mid-recovery with blades resting flat
-      this.strokePhase = THREE.MathUtils.lerp(this.strokePhase, 0.55, Math.min(1, clampedDt * 3.5));
+      // Idle / waiting: relax at mid-stroke ready posture
+      this.strokePhase = THREE.MathUtils.lerp(this.strokePhase, 0.48, Math.min(1, clampedDt * 3.5));
       this.bladeDepth = THREE.MathUtils.lerp(this.bladeDepth, 0.0, Math.min(1, clampedDt * 8));
       this.bladeFeather = THREE.MathUtils.lerp(this.bladeFeather, 1.0, Math.min(1, clampedDt * 8));
     }
 
-    // Smooth S-curve phase for natural biomechanics
-    const p = this.strokePhase; // 0 = catch (compressed near bow), 1 = finish (extended toward stern)
+    // Apply full articulated rower & oar pose
+    this.poseAtPhase(this.strokePhase, this.bladeDepth, this.bladeFeather);
 
-    // 1. Sliding seat slides along Z: -0.18 (catch, near feet) -> +0.34 (finish, back toward stern)
-    const seatZ = THREE.MathUtils.lerp(-0.18, 0.34, p);
-    this.seatGroup.position.z = seatZ;
-
-    // 2. Torso swing: +0.46 rad leaned toward bow (-Z) at catch -> -0.34 rad layback toward stern (+Z) at finish
-    // Legs drive first (0..0.55), torso opens mid-drive (0.25..0.85)
-    const torsoT = THREE.MathUtils.smoothstep(p, 0.18, 0.92);
-    const torsoAngle = THREE.MathUtils.lerp(-0.48, 0.36, torsoT);
-    this.torsoPivot.rotation.x = torsoAngle;
-
-    // 3. Oar sweep angle:
-    // At catch (p=0), handles are forward (toward -Z) so outboard blades reach far toward BOW (-Z)!
-    // Wait: rower faces +Z (stern). Pushing hands toward feet (-Z) reaches blades toward stern (+Z)?
-    // Let's check real rowing geometry:
-    //   Boat moves toward -Z (bow). Rower sits facing +Z (stern) with feet toward -Z (bow).
-    //   Wait! In a real scull, the rower sits facing the STERN (+Z) — so their FEET are toward the STERN (+Z) and their BACK faces the BOW (-Z)!
-    //   Let's keep that biomechanically accurate:
-    //   Wait: if our stretcher is at -0.58 (bow side), then rower is facing -Z (bow), which looks awesome from behind in a game, OR facing +Z (stern) like Olympic sculling.
-    //   Let's check which looks more iconic and authentic: in real rowing, the rower faces the stern (+Z), pulls handles toward the bow (-Z), and oar blades pull through water from bow (-Z) toward stern (+Z)!
-    //   Let's make the oars sweep from bow (-Z) at catch to stern (+Z) at finish — that propels the water toward +Z and pushes the boat forward toward -Z!
-    const sweepAngle = THREE.MathUtils.lerp(-0.62, 0.56, p);
-    this.portOarSweep.rotation.y = -sweepAngle;
-    this.stbdOarSweep.rotation.y = sweepAngle;
-
-    // Blade dip (pitch): submerged during drive, elevated clear of water on recovery
-    const dipAngle = THREE.MathUtils.lerp(-0.14, 0.16, this.bladeDepth);
-    this.portOarPitch.rotation.z = -dipAngle;
-    this.stbdOarPitch.rotation.z = dipAngle;
-
-    // Blade feathering (roll around shaft axis)
-    const featherRad = this.bladeFeather * (Math.PI * 0.48);
-    this.portOarRoll.rotation.x = featherRad;
-    this.stbdOarRoll.rotation.x = -featherRad;
-
-    // 4. Arms reach forward (-Z) toward the moving oar handles
-    const armPitch = THREE.MathUtils.lerp(1.22, 0.48, p);
-    const armSpread = THREE.MathUtils.lerp(0.14, 0.34, p);
-    this.leftArmGroup.rotation.set(armPitch - torsoAngle * 0.65, 0, armSpread);
-    this.rightArmGroup.rotation.set(armPitch - torsoAngle * 0.65, 0, -armSpread);
-
-    // 5. Legs (simple 2-bone IK from hip on sliding seat to foot stretcher at z = -0.56)
-    const footZ = -0.56;
-    const footY = 0.22;
-    const hipZ = seatZ - 0.04;
-    const hipY = 0.30;
-    // Knee lifts higher when compressed at catch (p=0), flattens at finish (p=1)
-    const kneeZ = (hipZ + footZ) * 0.5;
-    const kneeY = THREE.MathUtils.lerp(0.56, 0.31, Math.min(1, p * 1.25));
-
-    for (const side of [-1, 1]) {
-      const upper = side === -1 ? this.leftUpperLeg : this.rightUpperLeg;
-      const lower = side === -1 ? this.leftLowerLeg : this.rightLowerLeg;
-      const x = side * 0.085;
-      this.placeLimbSegment(upper, x, hipY, hipZ, x, kneeY, kneeZ);
-      this.placeLimbSegment(lower, x, kneeY, kneeZ, x, footY, footZ);
-    }
-
-    // 6. Realistic hull dynamics: subtle surge on drive, pitch bob, micro-wave roll
+    // Realistic hull dynamics: subtle surge on drive, pitch bob, micro-wave roll
     const powerNorm = Math.min(1.4, watts / 300);
     const targetPitch = (isDriving ? 0.016 * powerNorm : -0.008) + Math.sin(timeSec * 2.1) * 0.004;
     this.pitchBob = THREE.MathUtils.lerp(this.pitchBob, targetPitch, Math.min(1, clampedDt * 8));
@@ -537,24 +1051,6 @@ export class RowingShell3D {
     this.hullGroup.position.z = this.surgeVisual;
 
     return { catchTriggered, isDriving };
-  }
-
-  private placeLimbSegment(
-    mesh: THREE.Mesh,
-    x1: number,
-    y1: number,
-    z1: number,
-    x2: number,
-    y2: number,
-    z2: number
-  ): void {
-    this._tmpVecA.set(x1, y1, z1);
-    this._tmpVecB.set(x2, y2, z2);
-    mesh.position.copy(this._tmpVecA).lerp(this._tmpVecB, 0.5);
-    const dir = this._tmpVecB.sub(this._tmpVecA);
-    const len = dir.length();
-    mesh.scale.set(1, len / 0.44, 1);
-    mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.normalize());
   }
 
   public getBladeTipWorldPositions(

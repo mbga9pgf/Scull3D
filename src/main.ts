@@ -20,7 +20,7 @@ import type {
 import { type HistoryPeriod, UserHistoryStore } from './game/userStore';
 import { CrashLogger, type CrashLogEntry } from './game/crashLogger';
 import { CloudBackupManager } from './game/cloudBackup';
-import { computeHeartRateZone } from './pm3/csafe';
+import { computeHeartRateZone, pace500mToSpeedMps, speedMpsToWatts } from './pm3/csafe';
 import { Concept2PM3Client } from './pm3/pm3Client';
 
 const STARTUP_DELAY_STORAGE_KEY = 'scull3d_startup_delay_sec_v1';
@@ -112,7 +112,7 @@ const elHudRank = document.getElementById('hud-rank-label')!;
 const elHudRemaining = document.getElementById('hud-remaining-label')!;
 const elRadarLanes = document.getElementById('radar-lanes')!;
 
-// Training HUD
+// Training HUD (Left Block Card + Top-Center 70% Translucent Target Banner)
 const elTrainingHudPanel = document.getElementById('training-hud-panel')!;
 const elTrCodeBadge = document.getElementById('tr-code-badge')!;
 const elTrProgName = document.getElementById('tr-prog-name')!;
@@ -124,6 +124,18 @@ const elTrTargetSpm = document.getElementById('tr-target-spm')!;
 const elTrTargetHr = document.getElementById('tr-target-hr')!;
 const elTrTargetSplit = document.getElementById('tr-target-split')!;
 const elTrCueText = document.getElementById('tr-cue-text')!;
+
+const elTrainingTargetBanner = document.getElementById('training-target-banner')!;
+const elTbTargetSplitVal = document.getElementById('tb-target-split-val')!;
+const elTbTargetWattsVal = document.getElementById('tb-target-watts-val')!;
+const elTbTargetDur = document.getElementById('tb-target-dur')!;
+const elTbBarFill = document.getElementById('tb-bar-fill')!;
+const elTbBarRem = document.getElementById('tb-bar-rem')!;
+const elTbLiveSplit = document.getElementById('tb-live-split')!;
+const elTbLiveWatts = document.getElementById('tb-live-watts')!;
+const elTbTargetWattsInline = document.getElementById('tb-target-watts-inline')!;
+const elTbHrVal = document.getElementById('tb-hr-val')!;
+const elTbSpmVal = document.getElementById('tb-spm-val')!;
 
 const elHudCameraLabel = document.getElementById('hud-camera-label')!;
 const elHudAudioLabel = document.getElementById('hud-audio-label')!;
@@ -294,7 +306,8 @@ void ghostStore.load().then(() => syncGhostSelector());
 // Wire Coxswain radio visual banner
 engine.audio.setBannerCallback((text, tone) => {
   elCoxText.textContent = text;
-  elCoxBanner.className = `coxswain-banner tone-${tone}`;
+  const belowTraining = engine.getConfig().mode === 'training' ? ' below-training-banner' : '';
+  elCoxBanner.className = `coxswain-banner tone-${tone}${belowTraining}`;
   if (coxHideTimer !== null) window.clearTimeout(coxHideTimer);
   coxHideTimer = window.setTimeout(() => {
     elCoxBanner.classList.add('hidden');
@@ -844,25 +857,68 @@ function renderHUD(state: HUDFrameState): void {
   };
   elHudCameraLabel.textContent = camLabels[state.cameraMode];
 
-  // Competition / Ghost Radar OR Training Programme HUD
+  // Competition / Ghost Radar OR Training Programme HUD + Top-Center 70% Translucent Target Banner
+  const isOnWater = elLauncherModal.classList.contains('hidden') && elSummaryModal.classList.contains('hidden');
   if (state.mode === 'training' && state.training) {
     elRadarPanel.classList.add('hidden');
     elTrainingHudPanel.classList.remove('hidden');
     const tr = state.training;
     const blk = tr.currentBlock;
+    const targetWatts = Math.round(speedMpsToWatts(pace500mToSpeedMps(blk.targetSplitSec)));
+    const pct = Math.round(tr.blockProgress * 100);
+
+    // Left block card
     elTrCodeBadge.textContent = tr.program.code;
     elTrProgName.textContent = tr.program.name;
     elTrBlockCount.textContent = `${tr.blockIndex + 1} / ${tr.totalBlocks}`;
     elTrBlockLabel.textContent = blk.label;
     elTrBlockRem.textContent = tr.blockRemainingText;
-    elTrProgressFill.style.width = `${Math.round(tr.blockProgress * 100)}%`;
+    elTrProgressFill.style.width = `${pct}%`;
     elTrTargetSpm.textContent = `Rate: ${blk.targetSpmMin}–${blk.targetSpmMax} s/m`;
     elTrTargetSpm.className = `tr-chip ${tr.spmInZone === 'ok' ? 'in-zone' : 'off-zone'}`;
     elTrTargetHr.textContent = `Target: Z${blk.targetHrZone}`;
-    elTrTargetSplit.textContent = `Pace: ${formatSplitShort(blk.targetSplitSec)}`;
+    elTrTargetSplit.textContent = `Pace: ${formatSplitShort(blk.targetSplitSec)} (${targetWatts}W)`;
     elTrCueText.textContent = blk.cue;
+
+    // Top-Center 70% Translucent Zwift-Style Target Banner
+    if (isOnWater) {
+      elTrainingTargetBanner.className = `training-target-banner zone-${blk.targetHrZone}`;
+    } else {
+      elTrainingTargetBanner.classList.add('hidden');
+    }
+    elTbTargetSplitVal.textContent = formatSplitShort(blk.targetSplitSec);
+    elTbTargetWattsVal.textContent = `${targetWatts}W`;
+    elTbTargetDur.textContent =
+      blk.targetKind === 'distance'
+        ? `for ${blk.targetValue.toLocaleString()}m`
+        : blk.targetValue < 60
+          ? `for ${blk.targetValue} sec`
+          : `for ${formatDurationHm(blk.targetValue)}`;
+    elTbBarFill.style.width = `${pct}%`;
+    elTbBarRem.textContent = tr.blockRemainingText.replace(/\s*left$/i, '');
+
+    // Live Split + color-coded adherence vs Target Split + Live/Target Power
+    elTbLiveSplit.textContent = formatSplit(telemetry.pace500mSec);
+    let splitClass = 'tb-live-split';
+    if (telemetry.pace500mSec > 10 && telemetry.pace500mSec < 900) {
+      const diffSec = Math.abs(telemetry.pace500mSec - blk.targetSplitSec);
+      splitClass += diffSec <= 4 ? ' on-target' : diffSec <= 10 ? ' near-target' : ' off-target';
+    } else {
+      splitClass += ' off-target';
+    }
+    elTbLiveSplit.className = splitClass;
+    elTbLiveWatts.textContent = `${Math.round(telemetry.watts)}W`;
+    elTbTargetWattsInline.textContent = `${targetWatts}W`;
+
+    // Right-hand stacked Heart Rate & Rowing Rate
+    elTbHrVal.textContent = bpm >= 35 ? String(bpm) : '--';
+    elTbSpmVal.textContent = String(Math.round(telemetry.strokeRate));
+    elTbSpmVal.className = `tb-vital-num ${
+      telemetry.strokeRate > 0 ? (tr.spmInZone === 'ok' ? 'in-zone' : 'off-zone') : ''
+    }`;
   } else if (state.targetDistanceM !== null || state.standings.length > 1) {
     elTrainingHudPanel.classList.add('hidden');
+    elTrainingTargetBanner.classList.add('hidden');
     elRadarPanel.classList.remove('hidden');
     elHudRank.textContent = `${ordinal(state.playerRank)} / ${state.standings.length}`;
     if (state.targetDistanceM !== null) {
@@ -890,12 +946,14 @@ function renderHUD(state: HUDFrameState): void {
   } else {
     elRadarPanel.classList.add('hidden');
     elTrainingHudPanel.classList.add('hidden');
+    elTrainingTargetBanner.classList.add('hidden');
   }
 }
 
 function showSummaryModal(summary: RaceSummary): void {
   elHudTop.classList.add('hidden');
   elHudBottom.classList.add('hidden');
+  elTrainingTargetBanner.classList.add('hidden');
   elCoxBanner.classList.add('hidden');
 
   const activeName = userStore.getActiveUser().name;
@@ -965,6 +1023,7 @@ function openLauncher(): void {
   engine.pauseToMenu();
   elHudTop.classList.add('hidden');
   elHudBottom.classList.add('hidden');
+  elTrainingTargetBanner.classList.add('hidden');
   elCoxBanner.classList.add('hidden');
   elSummaryModal.classList.add('hidden');
   elHistoryModal.classList.add('hidden');
@@ -1163,7 +1222,7 @@ document.getElementById('btn-copy-log')!.addEventListener('click', async () => {
   const lines = Array.from(elDiagLog.querySelectorAll('.diag-entry')).map(
     (el) => el.textContent ?? ''
   );
-  const header = `Scull3D v1.1 PM3 Diagnostics (${new Date().toISOString()})\nDevice: ${elDiagDeviceInfo.textContent}\nFirmware: ${elDiagFirmware.textContent}\nPoll Rate: ${elDiagPollHz.textContent}\n---`;
+  const header = `Scull3D v1.2 PM3 Diagnostics (${new Date().toISOString()})\nDevice: ${elDiagDeviceInfo.textContent}\nFirmware: ${elDiagFirmware.textContent}\nPoll Rate: ${elDiagPollHz.textContent}\n---`;
   const text = `${header}\n${lines.join('\n')}`;
   try {
     await navigator.clipboard.writeText(text);

@@ -410,12 +410,17 @@ export class RowingGameEngine {
     this.pm3.simulator.dragFactor = this.config.simDragFactor;
   }
 
+  private computeAISpmForSplit(splitSec: number, spmOffset: number): number {
+    // Map split naturally: 1:40 (100s) -> ~33 s/m, 2:12 (132s) -> ~24 s/m, 3:40 (220s) -> ~17 s/m
+    const base = THREE.MathUtils.clamp(33 - ((splitSec - 100) / 120) * 16, 16, 36);
+    return Math.round(base + spmOffset);
+  }
+
   private updateAITargetSplits(): void {
-    const diff = COMPETITION_DIFFICULTIES[this.config.difficulty];
     for (let i = 0; i < this.aiBoats.length; i++) {
-      this.aiBoats[i].baseSplitSec =
-        this.config.aiTargetSplitSec + AI_PRESETS[i].splitOffsetSec;
-      this.aiBoats[i].spm = diff.spmBase + AI_PRESETS[i].spmOffset;
+      const split = this.config.aiTargetSplitSec + AI_PRESETS[i].splitOffsetSec;
+      this.aiBoats[i].baseSplitSec = split;
+      this.aiBoats[i].spm = this.computeAISpmForSplit(split, AI_PRESETS[i].spmOffset);
     }
   }
 
@@ -540,7 +545,7 @@ export class RowingGameEngine {
       ai.finished = false;
       ai.finishTimeSec = null;
       ai.baseSplitSec = this.config.aiTargetSplitSec + preset.splitOffsetSec;
-      ai.spm = diff.spmBase + preset.spmOffset;
+      ai.spm = this.computeAISpmForSplit(ai.baseSplitSec, preset.spmOffset);
       ai.shell.root.position.set(RegattaWorld.getLaneX(ai.lane), 0, 0);
     }
 

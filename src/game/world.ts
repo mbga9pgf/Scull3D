@@ -1,6 +1,12 @@
 import * as THREE from 'three';
 import type { GraphicsPreset, SceneryTheme } from './types';
 import {
+  createAlpineSpruceGeometries,
+  createBroadleafTreeGeometries,
+  createLakesideShrubGeometry,
+  createShorelineBoulderGeometry,
+} from './treeModels';
+import {
   type WaterThemeColors,
   createWaterSurface,
   updateWaterTheme,
@@ -8,7 +14,6 @@ import {
 
 export interface ThemePalette extends WaterThemeColors {
   name: string;
-  panoramaUrl: string;
   sunIntensity: number;
   hemiSky: number;
   hemiGround: number;
@@ -21,8 +26,7 @@ export interface ThemePalette extends WaterThemeColors {
 
 export const SCENERY_THEMES: Record<SceneryTheme, ThemePalette> = {
   alpine_morning: {
-    name: 'Alpine Sunrise (Lake Lucerne)',
-    panoramaUrl: './textures/alpine_morning.jpg',
+    name: 'Alpine Clear Morning',
     deepColor: new THREE.Color(0x0b3a4f),
     shallowColor: new THREE.Color(0x1f7e8e),
     skyHorizonColor: new THREE.Color(0xdcebf7),
@@ -31,7 +35,7 @@ export const SCENERY_THEMES: Record<SceneryTheme, ThemePalette> = {
     skySunGlow: new THREE.Color(0xffd896),
     sunDir: new THREE.Vector3(-0.46, 0.34, -0.82),
     fogColor: new THREE.Color(0xc8dceb),
-    fogDensity: 0.00088,
+    fogDensity: 0.00082,
     sunIntensity: 2.45,
     hemiSky: 0xc2dff7,
     hemiGround: 0x354d38,
@@ -41,8 +45,7 @@ export const SCENERY_THEMES: Record<SceneryTheme, ThemePalette> = {
     treeSecondary: 0x325f3c,
   },
   henley_day: {
-    name: 'Henley Regatta (Thames)',
-    panoramaUrl: './textures/henley_day.jpg',
+    name: 'Henley Clear Day',
     deepColor: new THREE.Color(0x13485c),
     shallowColor: new THREE.Color(0x2e757a),
     skyHorizonColor: new THREE.Color(0xd8eaf8),
@@ -51,7 +54,7 @@ export const SCENERY_THEMES: Record<SceneryTheme, ThemePalette> = {
     skySunGlow: new THREE.Color(0xfff1cc),
     sunDir: new THREE.Vector3(0.42, 0.58, -0.69),
     fogColor: new THREE.Color(0xcde0ef),
-    fogDensity: 0.00085,
+    fogDensity: 0.00078,
     sunIntensity: 2.55,
     hemiSky: 0xd8eeff,
     hemiGround: 0x3f6334,
@@ -61,8 +64,7 @@ export const SCENERY_THEMES: Record<SceneryTheme, ThemePalette> = {
     treeSecondary: 0x437c39,
   },
   twilight_gold: {
-    name: 'Alpine Twilight Gold',
-    panoramaUrl: './textures/twilight_gold.jpg',
+    name: 'Clear Twilight Gold',
     deepColor: new THREE.Color(0x091d34),
     shallowColor: new THREE.Color(0x1f4564),
     skyHorizonColor: new THREE.Color(0xe69566),
@@ -71,7 +73,7 @@ export const SCENERY_THEMES: Record<SceneryTheme, ThemePalette> = {
     skySunGlow: new THREE.Color(0xffbd75),
     sunDir: new THREE.Vector3(0.32, 0.17, -0.93),
     fogColor: new THREE.Color(0x6e6c7a),
-    fogDensity: 0.00095,
+    fogDensity: 0.00088,
     sunIntensity: 2.15,
     hemiSky: 0xd49c88,
     hemiGround: 0x212c38,
@@ -107,39 +109,6 @@ const SKY_FRAGMENT_SHADER = /* glsl */ `
     col += uSunGlow * pow(sunDot, 10.0) * 0.42;
     col += vec3(1.0, 0.96, 0.88) * smoothstep(0.9985, 0.9996, sunDot) * 1.4;
     gl_FragColor = vec4(col, 1.0);
-  }
-`;
-
-// Seamless photorealistic panoramic Alpine/Henley horizon cylinder shader
-const PANORAMA_VERTEX_SHADER = /* glsl */ `
-  varying vec2 vUv;
-  void main() {
-    vUv = uv;
-    gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-  }
-`;
-
-const PANORAMA_FRAGMENT_SHADER = /* glsl */ `
-  uniform sampler2D uMap;
-  uniform float uHasMap;
-  uniform vec3 uSkyZenith;
-  uniform vec3 uFogColor;
-
-  varying vec2 vUv;
-
-  void main() {
-    if (uHasMap < 0.5) discard;
-    // Crop out bottom 26% water from the panorama photo so mountain shoreline sits right on our 3D lake horizon
-    float mappedV = mix(0.26, 0.99, vUv.y);
-    // Tile 2x with mirrored wrapping (u in 0..2) so 360° horizon has zero seam
-    vec3 col = texture2D(uMap, vec2(vUv.x * 2.0, mappedV)).rgb;
-
-    // Gentle horizon mist blend at very bottom edge & seamless fade into zenith sky dome at top edge
-    float bottomHaze = smoothstep(0.0, 0.07, vUv.y);
-    col = mix(uFogColor, col, 0.35 + 0.65 * bottomHaze);
-
-    float topAlpha = 1.0 - smoothstep(0.84, 1.0, vUv.y);
-    gl_FragColor = vec4(col, topAlpha);
   }
 `;
 
@@ -315,16 +284,14 @@ export class WaterSplashSystem {
 
 /**
  * Full 2200m 3D Regatta Course Environment
- * Pairs photorealistic 360° Alpine / Henley panoramic backdrops with crisp instanced
- * foreground architecture & buoys for ultra-smooth GTX 1650 DX11 performance.
+ * Pairs crisp clear procedural skies with 600 instanced multi-species 3D shoreline trees,
+ * shrubs, boulders, boathouses, and Albano buoys for smooth GTX 1650 DX11 performance.
  */
 export class RegattaWorld {
   public readonly waterMesh: THREE.Mesh;
   public readonly waterMaterial: THREE.ShaderMaterial;
   public readonly skyMesh: THREE.Mesh;
   public readonly skyMaterial: THREE.ShaderMaterial;
-  public readonly panoramaMesh: THREE.Mesh;
-  public readonly panoramaMaterial: THREE.ShaderMaterial;
   public readonly sunLight: THREE.DirectionalLight;
   public readonly hemiLight: THREE.HemisphereLight;
   public readonly splashes = new WaterSplashSystem();
@@ -335,8 +302,6 @@ export class RegattaWorld {
   private readonly treeMatB: THREE.MeshStandardMaterial;
   private readonly finishGantryGroup = new THREE.Group();
   private readonly courseLengthM = 2300;
-  private readonly textureLoader = new THREE.TextureLoader();
-  private readonly panoramaCache = new Map<SceneryTheme, THREE.Texture>();
   private readonly maxAnisotropy: number;
   private currentTheme: SceneryTheme = 'alpine_morning';
 
@@ -358,7 +323,7 @@ export class RegattaWorld {
 
     scene.fog = new THREE.FogExp2(palette.fogColor.getHex(), palette.fogDensity);
 
-    // 1. Procedural Sky Dome (fills zenith cleanly above the panoramic mountains)
+    // 1. Crisp Clear Procedural Sky Dome
     this.skyMaterial = new THREE.ShaderMaterial({
       vertexShader: SKY_VERTEX_SHADER,
       fragmentShader: SKY_FRAGMENT_SHADER,
@@ -375,29 +340,7 @@ export class RegattaWorld {
     this.skyMesh.frustumCulled = false;
     scene.add(this.skyMesh);
 
-    // 2. Photorealistic 360° Alpine / Henley Mountain Horizon Cylinder
-    this.panoramaMaterial = new THREE.ShaderMaterial({
-      vertexShader: PANORAMA_VERTEX_SHADER,
-      fragmentShader: PANORAMA_FRAGMENT_SHADER,
-      side: THREE.BackSide,
-      transparent: true,
-      depthWrite: false,
-      uniforms: {
-        uMap: { value: null },
-        uHasMap: { value: 0.0 },
-        uSkyZenith: { value: palette.skyZenithColor.clone() },
-        uFogColor: { value: palette.fogColor.clone() },
-      },
-    });
-    const panoGeom = new THREE.CylinderGeometry(860, 860, 520, 48, 1, true);
-    this.panoramaMesh = new THREE.Mesh(panoGeom, this.panoramaMaterial);
-    this.panoramaMesh.position.y = 225;
-    // Center the wide Alpine/Henley panorama vista straight ahead down -Z (no mirror seam ahead)
-    this.panoramaMesh.rotation.y = Math.PI * 0.5;
-    this.panoramaMesh.frustumCulled = false;
-    scene.add(this.panoramaMesh);
-
-    // 3. Lighting (1 directional sun + 1 hemisphere bounce)
+    // 2. Lighting (1 directional sun + 1 hemisphere bounce)
     this.hemiLight = new THREE.HemisphereLight(
       palette.hemiSky,
       palette.hemiGround,
@@ -421,7 +364,7 @@ export class RegattaWorld {
     scene.add(this.sunLight);
     scene.add(this.sunLight.target);
 
-    // 4. Upgraded Water Surface (shares live oar puddles + panorama env reflection!)
+    // 3. Upgraded Water Surface (live oar puddles + clear sky reflections)
     const waterSegs = preset === 'performance' ? 48 : preset === 'balanced' ? 88 : 124;
     const { mesh, material } = createWaterSurface(palette, waterSegs);
     this.waterMesh = mesh;
@@ -429,21 +372,24 @@ export class RegattaWorld {
     this.waterMaterial.uniforms.uPuddles.value = this.splashes.puddles;
     scene.add(this.waterMesh);
 
-    // 5. Foreground shoreline banks & instanced trees (low profile so photorealistic Alps shine!)
+    // 4. Foreground shoreline banks & multi-species instanced 3D forest (low draw calls, high detail)
     this.bankMat = new THREE.MeshStandardMaterial({
       color: palette.bankColor,
       roughness: 0.92,
       flatShading: true,
     });
+    // Lighten base material slightly so baked vertex AO (0.55..1.05) + instanceColor yield rich natural tones
     this.treeMatA = new THREE.MeshStandardMaterial({
-      color: palette.treePrimary,
-      roughness: 0.85,
+      color: new THREE.Color(palette.treePrimary).multiplyScalar(1.38),
+      roughness: 0.86,
+      vertexColors: true,
       flatShading: true,
     });
     this.treeMatB = new THREE.MeshStandardMaterial({
-      color: palette.treeSecondary,
+      color: new THREE.Color(palette.treeSecondary).multiplyScalar(1.38),
       roughness: 0.84,
-      flatShading: true,
+      vertexColors: true,
+      flatShading: false,
     });
 
     this.buildGentleShorelines();
@@ -454,63 +400,31 @@ export class RegattaWorld {
     this.buildFinishGantry(2000);
     scene.add(this.finishGantryGroup);
     scene.add(this.splashes.points);
-
-    // Load initial real-world-style panorama texture
-    this.loadPanoramaForTheme(theme);
   }
 
-  private loadPanoramaForTheme(theme: SceneryTheme): void {
-    const cached = this.panoramaCache.get(theme);
-    if (cached) {
-      this.applyPanoramaTexture(cached);
-      return;
-    }
-
-    const url = SCENERY_THEMES[theme].panoramaUrl;
-    this.textureLoader.load(
-      url,
-      (tex) => {
-        tex.colorSpace = THREE.SRGBColorSpace;
-        tex.wrapS = THREE.MirroredRepeatWrapping;
-        tex.wrapT = THREE.ClampToEdgeWrapping;
-        tex.anisotropy = this.maxAnisotropy;
-        tex.needsUpdate = true;
-        this.panoramaCache.set(theme, tex);
-        if (this.currentTheme === theme) {
-          this.applyPanoramaTexture(tex);
-        }
-      },
-      undefined,
-      () => {
-        // Fallback gracefully to procedural sky if texture unavailable
-      }
-    );
-  }
-
-  private applyPanoramaTexture(tex: THREE.Texture): void {
-    this.panoramaMaterial.uniforms.uMap.value = tex;
-    this.panoramaMaterial.uniforms.uHasMap.value = 1.0;
-    this.waterMaterial.uniforms.uEnvMap.value = tex;
-    this.waterMaterial.uniforms.uHasEnvMap.value = 1.0;
+  private sampleBankHeight(side: -1 | 1, absX: number, worldZ: number): number {
+    // Bank center is at x = side * 96, width = 76 => inner shore edge at absX = 58, outer edge at 134
+    const distFromShore = THREE.MathUtils.clamp(absX - 58, 0, 76);
+    const shoreT = THREE.MathUtils.clamp((distFromShore - 5) / 68, 0, 1);
+    const localZ = worldZ + this.courseLengthM * 0.45;
+    const gentle = Math.sin(localZ * 0.015 + side) * 1.4 + Math.cos(localZ * 0.032) * 0.7;
+    const outerFade = 1.0 - THREE.MathUtils.smoothstep(shoreT, 0.72, 1.0) * 0.45;
+    return -1.1 + Math.pow(shoreT, 1.2) * 7.8 * outerFade + shoreT * gentle;
   }
 
   private buildGentleShorelines(): void {
     // Low natural grass/stone embankments framing the 6-lane course without hiding the Alpine panorama
-    for (const side of [-1, 1]) {
-      const bankGeom = new THREE.PlaneGeometry(76, this.courseLengthM + 460, 10, 64);
+    for (const side of [-1, 1] as const) {
+      const bankGeom = new THREE.PlaneGeometry(76, this.courseLengthM + 460, 14, 72);
       bankGeom.rotateX(-Math.PI / 2);
       const pos = bankGeom.attributes.position;
 
       for (let i = 0; i < pos.count; i++) {
         const lx = pos.getX(i); // -38..+38
         const lz = pos.getZ(i);
-        const distFromShore = side === -1 ? 38 - lx : lx + 38;
-        const shoreT = THREE.MathUtils.clamp((distFromShore - 5) / 68, 0, 1);
-        const gentle = Math.sin(lz * 0.015 + side) * 1.4 + Math.cos(lz * 0.032) * 0.7;
-        // Fade outer edge gently back down so shoreline blends into the panoramic alpine hills
-        const outerFade = 1.0 - THREE.MathUtils.smoothstep(shoreT, 0.72, 1.0) * 0.45;
-        const y = -1.1 + Math.pow(shoreT, 1.2) * 7.8 * outerFade + shoreT * gentle;
-        pos.setY(i, y);
+        const worldX = Math.abs(side * 96 + lx);
+        const worldZ = lz - this.courseLengthM * 0.45;
+        pos.setY(i, this.sampleBankHeight(side, worldX, worldZ));
       }
       bankGeom.computeVertexNormals();
 
@@ -522,21 +436,43 @@ export class RegattaWorld {
   }
 
   private buildInstancedTrees(): void {
-    // 480 instanced alpine conifers along the near shoreline (only 3 draw calls total)
-    const count = 480;
-    const trunkGeom = new THREE.CylinderGeometry(0.2, 0.32, 2.2, 5);
-    trunkGeom.translate(0, 1.1, 0);
-    const crownGeom = new THREE.ConeGeometry(1.9, 6.8, 6);
-    crownGeom.translate(0, 4.9, 0);
+    // v1.2 Multi-species instanced shoreline forest (600 rich 3D trees/shrubs/rocks in just 6 draw calls!)
+    const spruceCount = 220;
+    const broadleafCount = 180;
+    const shrubCount = 120;
+    const boulderCount = 80;
 
-    const trunkMat = new THREE.MeshStandardMaterial({ color: 0x4b3828, roughness: 0.95 });
-    const trunks = new THREE.InstancedMesh(trunkGeom, trunkMat, count);
-    const crownsA = new THREE.InstancedMesh(crownGeom, this.treeMatA, Math.floor(count / 2));
-    const crownsB = new THREE.InstancedMesh(crownGeom, this.treeMatB, Math.ceil(count / 2));
+    const spruce = createAlpineSpruceGeometries();
+    const broadleaf = createBroadleafTreeGeometries();
+    const shrubGeom = createLakesideShrubGeometry();
+    const boulderGeom = createShorelineBoulderGeometry();
+
+    const barkMatSpruce = new THREE.MeshStandardMaterial({
+      color: 0x5c4330,
+      roughness: 0.94,
+      vertexColors: true,
+    });
+    const barkMatOak = new THREE.MeshStandardMaterial({
+      color: 0x6b513b,
+      roughness: 0.92,
+      vertexColors: true,
+    });
+    const boulderMat = new THREE.MeshStandardMaterial({
+      color: 0x828c96,
+      roughness: 0.9,
+      vertexColors: true,
+      flatShading: true,
+    });
+
+    const spruceTrunks = new THREE.InstancedMesh(spruce.trunkGeom, barkMatSpruce, spruceCount);
+    const spruceCrowns = new THREE.InstancedMesh(spruce.foliageGeom, this.treeMatA, spruceCount);
+    const oakTrunks = new THREE.InstancedMesh(broadleaf.trunkGeom, barkMatOak, broadleafCount);
+    const oakCrowns = new THREE.InstancedMesh(broadleaf.foliageGeom, this.treeMatB, broadleafCount);
+    const shrubs = new THREE.InstancedMesh(shrubGeom, this.treeMatB, shrubCount);
+    const boulders = new THREE.InstancedMesh(boulderGeom, boulderMat, boulderCount);
 
     const dummy = new THREE.Object3D();
-    let idxA = 0;
-    let idxB = 0;
+    const tint = new THREE.Color();
 
     let seed = 4219;
     const rand = () => {
@@ -544,32 +480,96 @@ export class RegattaWorld {
       return (seed - 1) / 2147483646;
     };
 
-    for (let i = 0; i < count; i++) {
-      const side = i % 2 === 0 ? -1 : 1;
-      const z = 110 - rand() * (this.courseLengthM + 220);
-      const inland = 68 + rand() * 54;
-      const x = side * inland;
-      const elevation = Math.max(0.5, ((inland - 62) / 68) * 6.5);
-      const scale = 0.65 + rand() * 0.85;
+    // 1. Tall 5-tier Alpine Spruces (clustered naturally on mid-to-upper banks)
+    for (let i = 0; i < spruceCount; i++) {
+      const side: -1 | 1 = i % 2 === 0 ? -1 : 1;
+      const z = 95 - rand() * (this.courseLengthM + 200);
+      const inland = 70 + rand() * 54;
+      const y = Math.max(0.25, this.sampleBankHeight(side, inland, z) - 0.18);
+      const s = 0.85 + rand() * 0.95;
 
-      dummy.position.set(x, elevation, z);
-      dummy.rotation.set(0, rand() * Math.PI * 2, 0);
-      dummy.scale.set(scale, scale * (0.85 + rand() * 0.3), scale);
+      dummy.position.set(side * inland, y, z);
+      dummy.rotation.set((rand() - 0.5) * 0.05, rand() * Math.PI * 2, (rand() - 0.5) * 0.05);
+      dummy.scale.set(s * (0.9 + rand() * 0.2), s * (0.95 + rand() * 0.35), s * (0.9 + rand() * 0.2));
       dummy.updateMatrix();
 
-      trunks.setMatrixAt(i, dummy.matrix);
-      if (i % 2 === 0 && idxA < crownsA.count) {
-        crownsA.setMatrixAt(idxA++, dummy.matrix);
-      } else if (idxB < crownsB.count) {
-        crownsB.setMatrixAt(idxB++, dummy.matrix);
-      }
+      spruceTrunks.setMatrixAt(i, dummy.matrix);
+      spruceCrowns.setMatrixAt(i, dummy.matrix);
+
+      // Natural evergreen variation (deep pine -> sunlit blue-spruce -> fresh alpine green)
+      const v = 0.82 + rand() * 0.34;
+      tint.setRGB(v * (0.92 + rand() * 0.12), v * (0.98 + rand() * 0.10), v * (0.92 + rand() * 0.16));
+      spruceCrowns.setColorAt(i, tint);
     }
 
-    trunks.instanceMatrix.needsUpdate = true;
-    crownsA.instanceMatrix.needsUpdate = true;
-    crownsB.instanceMatrix.needsUpdate = true;
+    // 2. Lush Forked Broadleaf Oak & Riverside Trees (closer to shoreline & mixed through groves)
+    for (let i = 0; i < broadleafCount; i++) {
+      const side: -1 | 1 = i % 2 === 0 ? -1 : 1;
+      const z = 100 - rand() * (this.courseLengthM + 210);
+      const inland = 65 + rand() * 48;
+      const y = Math.max(0.15, this.sampleBankHeight(side, inland, z) - 0.22);
+      const s = 0.80 + rand() * 0.82;
 
-    this.scene.add(trunks, crownsA, crownsB);
+      dummy.position.set(side * inland, y, z);
+      dummy.rotation.set((rand() - 0.5) * 0.06, rand() * Math.PI * 2, (rand() - 0.5) * 0.06);
+      dummy.scale.set(s * (0.92 + rand() * 0.22), s * (0.88 + rand() * 0.28), s * (0.92 + rand() * 0.22));
+      dummy.updateMatrix();
+
+      oakTrunks.setMatrixAt(i, dummy.matrix);
+      oakCrowns.setMatrixAt(i, dummy.matrix);
+
+      // Lush emerald, warm sunlit meadow-green, and occasional golden birch highlight
+      const isGolden = rand() < 0.12;
+      if (isGolden) {
+        tint.setRGB(1.25 + rand() * 0.15, 1.12 + rand() * 0.10, 0.68 + rand() * 0.12);
+      } else {
+        const v = 0.84 + rand() * 0.32;
+        tint.setRGB(v * (0.94 + rand() * 0.14), v * (1.0 + rand() * 0.12), v * (0.86 + rand() * 0.12));
+      }
+      oakCrowns.setColorAt(i, tint);
+    }
+
+    // 3. Low Lakeside Bushes right along the water's edge
+    for (let i = 0; i < shrubCount; i++) {
+      const side: -1 | 1 = i % 2 === 0 ? -1 : 1;
+      const z = 90 - rand() * (this.courseLengthM + 180);
+      const inland = 62 + rand() * 14;
+      const y = Math.max(0.0, this.sampleBankHeight(side, inland, z) - 0.12);
+      const s = 0.75 + rand() * 0.95;
+
+      dummy.position.set(side * inland, y, z);
+      dummy.rotation.set(0, rand() * Math.PI * 2, 0);
+      dummy.scale.set(s * 1.15, s * 0.82, s * 1.15);
+      dummy.updateMatrix();
+
+      shrubs.setMatrixAt(i, dummy.matrix);
+      const v = 0.82 + rand() * 0.30;
+      tint.setRGB(v * 0.96, v * 1.05, v * 0.86);
+      shrubs.setColorAt(i, tint);
+    }
+
+    // 4. Granite Alpine Shoreline Boulders along the bank edge
+    for (let i = 0; i < boulderCount; i++) {
+      const side: -1 | 1 = i % 2 === 0 ? -1 : 1;
+      const z = 80 - rand() * (this.courseLengthM + 160);
+      const inland = 60 + rand() * 9;
+      const y = Math.max(-0.1, this.sampleBankHeight(side, inland, z) - 0.15);
+      const s = 0.65 + rand() * 1.35;
+
+      dummy.position.set(side * inland, y, z);
+      dummy.rotation.set(rand() * 0.4, rand() * Math.PI * 2, rand() * 0.4);
+      dummy.scale.set(s, s * (0.65 + rand() * 0.4), s);
+      dummy.updateMatrix();
+      boulders.setMatrixAt(i, dummy.matrix);
+    }
+
+    for (const inst of [spruceTrunks, spruceCrowns, oakTrunks, oakCrowns, shrubs, boulders]) {
+      inst.instanceMatrix.needsUpdate = true;
+      if (inst.instanceColor) inst.instanceColor.needsUpdate = true;
+      inst.receiveShadow = true;
+    }
+
+    this.scene.add(spruceTrunks, spruceCrowns, oakTrunks, oakCrowns, shrubs, boulders);
   }
 
   private buildAlbanoBuoys(): void {
@@ -749,9 +749,6 @@ export class RegattaWorld {
     this.skyMaterial.uniforms.uSunGlow.value.copy(p.skySunGlow);
     this.skyMaterial.uniforms.uSunDir.value.copy(p.sunDir).normalize();
 
-    this.panoramaMaterial.uniforms.uSkyZenith.value.copy(p.skyZenithColor);
-    this.panoramaMaterial.uniforms.uFogColor.value.copy(p.fogColor);
-
     this.sunLight.color.copy(p.sunColor);
     this.sunLight.intensity = p.sunIntensity;
     this.hemiLight.color.setHex(p.hemiSky);
@@ -759,13 +756,11 @@ export class RegattaWorld {
     this.hemiLight.intensity = p.hemiIntensity;
 
     this.bankMat.color.setHex(p.bankColor);
-    this.treeMatA.color.setHex(p.treePrimary);
-    this.treeMatB.color.setHex(p.treeSecondary);
+    this.treeMatA.color.setHex(p.treePrimary).multiplyScalar(1.38);
+    this.treeMatB.color.setHex(p.treeSecondary).multiplyScalar(1.38);
     this.splashes.setSunTint(p.sunColor);
 
-    const cached = this.panoramaCache.get(theme) ?? null;
-    updateWaterTheme(this.waterMaterial, p, cached);
-    this.loadPanoramaForTheme(theme);
+    updateWaterTheme(this.waterMaterial, p);
   }
 
   public applyGraphicsPreset(preset: GraphicsPreset): void {
@@ -789,10 +784,9 @@ export class RegattaWorld {
   ): void {
     const p = SCENERY_THEMES[this.currentTheme];
 
-    // Keep water plane, sky dome, and 360° Alpine horizon centered around player
+    // Keep water plane and clear sky dome centered around player
     this.waterMesh.position.set(0, 0, playerPos.z - 220);
     this.skyMesh.position.set(playerPos.x, 0, playerPos.z);
-    this.panoramaMesh.position.set(playerPos.x, 225, playerPos.z);
 
     this.sunLight.position
       .copy(p.sunDir)

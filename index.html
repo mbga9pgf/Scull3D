@@ -45,6 +45,47 @@
         </div>
       </div>
 
+      <!-- Top-Center Translucent Training Target Banner (70% Opacity, visible during Training mode) -->
+      <div id="training-target-banner" class="training-target-banner hidden" aria-live="polite">
+        <div id="tb-target-box" class="tb-target-box">
+          <span class="tb-hold-label">hold</span>
+          <span id="tb-target-split-val" class="tb-target-split">2:18</span>
+          <span id="tb-target-watts-val" class="tb-target-watts">133W</span>
+          <span id="tb-target-dur" class="tb-target-dur">for 5:00</span>
+        </div>
+        <div class="tb-main">
+          <div class="tb-top-bar">
+            <div class="tb-bar-track">
+              <div id="tb-bar-fill" class="tb-bar-fill" style="width: 0%"></div>
+            </div>
+            <span id="tb-bar-rem" class="tb-bar-rem">5:00</span>
+          </div>
+          <div class="tb-metrics">
+            <div class="tb-live-block">
+              <div class="tb-live-split-row">
+                <span id="tb-live-split" class="tb-live-split">--:--.-</span>
+                <span class="tb-live-unit">/500m</span>
+              </div>
+              <div class="tb-power-row">
+                <span>POWER <strong id="tb-live-watts">0W</strong></span>
+                <span class="tb-power-sep">·</span>
+                <span>TARGET <strong id="tb-target-watts-inline">133W</strong></span>
+              </div>
+            </div>
+            <div class="tb-vitals">
+              <div class="tb-vital-row" title="Live Heart Rate (BPM)">
+                <span id="tb-hr-val" class="tb-vital-num">--</span>
+                <span class="tb-vital-icon tb-heart">♥</span>
+              </div>
+              <div class="tb-vital-row" title="Live Rowing Stroke Rate (s/m)">
+                <span id="tb-spm-val" class="tb-vital-num">0</span>
+                <span class="tb-vital-icon tb-spm-unit">s/m</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
       <!-- Top HUD Bar -->
       <header id="hud-top" class="hud-top hidden">
         <div class="hud-top-left">
@@ -250,7 +291,7 @@
             <div class="brand-lockup">
               <img src="./logo.png" alt="Scull3D Logo" class="brand-logo" width="52" height="52" />
               <div>
-                <p class="eyebrow">SCULL3D v1.1 · CONCEPT2 PM3/PM4/PM5 USB + HRM · WINDOWS 10 DX11</p>
+                <p class="eyebrow">SCULL3D v1.2 · CONCEPT2 PM3/PM4/PM5 USB + HRM · WINDOWS 10 DX11</p>
                 <h1>Scull3D Regatta &amp; Erg Trainer</h1>
               </div>
             </div>
@@ -347,8 +388,8 @@
                   </div>
                 </div>
                 <label class="slider-row">
-                  <span>AI Fleet Target Split <strong id="lbl-ai-split">1:54 /500m</strong></span>
-                  <input id="rng-ai-split" type="range" min="94" max="145" step="1" value="114" />
+                  <span>Competitor Target Split (1:34 – 3:40) <strong id="lbl-ai-split">1:54 /500m</strong></span>
+                  <input id="rng-ai-split" type="range" min="94" max="220" step="1" value="114" />
                 </label>
               </div>
 
@@ -377,10 +418,10 @@
               </div>
 
               <div class="field-group compact-top">
-                <span class="field-label">Course Scenery (Real-World Panorama + Reflections)</span>
+                <span class="field-label">Course Lighting &amp; Clear Skies</span>
                 <div class="seg-control" id="seg-scenery">
-                  <button data-val="alpine_morning" class="seg-btn active">Alpine Sunrise</button>
-                  <button data-val="henley_day" class="seg-btn">Henley Day</button>
+                  <button data-val="alpine_morning" class="seg-btn active">Alpine Clear</button>
+                  <button data-val="henley_day" class="seg-btn">Henley Clear</button>
                   <button data-val="twilight_gold" class="seg-btn">Twilight Gold</button>
                 </div>
               </div>

@@ -157,6 +157,10 @@ body,
   border-color: rgba(56, 189, 248, 0.65);
 }
 
+.coxswain-banner.below-training-banner {
+  top: 166px;
+}
+
 .cox-tag {
   font-family: var(--font-mono);
   font-size: 0.66rem;
@@ -167,6 +171,242 @@ body,
   background: rgba(245, 158, 11, 0.24);
   color: #fde68a;
   flex-shrink: 0;
+}
+
+/* Top-Center Translucent Training Target Banner (70% Opacity) */
+.training-target-banner {
+  position: fixed;
+  top: 52px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: stretch;
+  min-width: 470px;
+  max-width: min(560px, calc(100vw - 28px));
+  border-radius: 13px;
+  background: #232c38;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+  backdrop-filter: blur(8px);
+  opacity: 0.70;
+  overflow: hidden;
+  z-index: 19;
+  pointer-events: none;
+  --tb-accent: #f94e1c;
+}
+
+.training-target-banner.zone-1 {
+  --tb-accent: #0284c7;
+}
+.training-target-banner.zone-2 {
+  --tb-accent: #10b981;
+}
+.training-target-banner.zone-3 {
+  --tb-accent: #eab308;
+}
+.training-target-banner.zone-4 {
+  --tb-accent: #f94e1c;
+}
+.training-target-banner.zone-5 {
+  --tb-accent: #ef4444;
+}
+
+.tb-target-box {
+  width: 138px;
+  flex-shrink: 0;
+  background: var(--tb-accent);
+  padding: 7px 10px 8px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  line-height: 1.08;
+}
+
+.tb-hold-label {
+  font-size: 0.72rem;
+  font-weight: 800;
+  text-transform: lowercase;
+  color: rgba(15, 23, 42, 0.85);
+  letter-spacing: 0.02em;
+}
+
+.tb-target-split {
+  font-family: var(--font-mono);
+  font-size: 1.68rem;
+  font-weight: 900;
+  color: #ffffff;
+  letter-spacing: -0.03em;
+  margin-top: 1px;
+}
+
+.tb-target-watts {
+  font-family: var(--font-mono);
+  font-size: 0.84rem;
+  font-weight: 800;
+  color: rgba(255, 255, 255, 0.94);
+  margin-top: 1px;
+}
+
+.tb-target-dur {
+  font-size: 0.72rem;
+  font-weight: 800;
+  color: rgba(15, 23, 42, 0.86);
+  margin-top: 2px;
+}
+
+.tb-main {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.tb-top-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 22px;
+  background: rgba(15, 23, 42, 0.55);
+  padding-right: 10px;
+}
+
+.tb-bar-track {
+  flex: 1;
+  height: 100%;
+  background: rgba(15, 23, 42, 0.35);
+  overflow: hidden;
+}
+
+.tb-bar-fill {
+  height: 100%;
+  background: var(--tb-accent);
+  transition: width 0.2s linear;
+}
+
+.tb-bar-rem {
+  font-family: var(--font-mono);
+  font-size: 0.76rem;
+  font-weight: 800;
+  color: #ffffff;
+  white-space: nowrap;
+}
+
+.tb-metrics {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 5px 14px 7px 14px;
+}
+
+.tb-live-block {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+}
+
+.tb-live-split-row {
+  display: flex;
+  align-items: baseline;
+  gap: 5px;
+  line-height: 1;
+}
+
+.tb-live-split {
+  font-family: var(--font-mono);
+  font-size: 2.35rem;
+  font-weight: 900;
+  letter-spacing: -0.04em;
+  color: #f8fafc;
+}
+
+.tb-live-split.on-target {
+  color: #34d399;
+}
+
+.tb-live-split.near-target {
+  color: #fbbf24;
+}
+
+.tb-live-split.off-target {
+  color: #ff2e2e;
+}
+
+.tb-live-unit {
+  font-family: var(--font-mono);
+  font-size: 0.78rem;
+  font-weight: 800;
+  color: #cbd5e1;
+}
+
+.tb-power-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 3px;
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  color: #cbd5e1;
+  letter-spacing: 0.02em;
+}
+
+.tb-power-row strong {
+  color: #ffffff;
+  font-weight: 800;
+}
+
+.tb-power-sep {
+  opacity: 0.5;
+}
+
+.tb-vitals {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  justify-content: center;
+  gap: 4px;
+  padding-left: 8px;
+  border-left: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.tb-vital-row {
+  display: flex;
+  align-items: baseline;
+  gap: 5px;
+  line-height: 1.05;
+}
+
+.tb-vital-num {
+  font-family: var(--font-mono);
+  font-size: 1.24rem;
+  font-weight: 800;
+  color: #e2e8f0;
+}
+
+.tb-vital-num.in-zone {
+  color: #6ee7b7;
+}
+
+.tb-vital-num.off-zone {
+  color: #fbbf24;
+}
+
+.tb-vital-icon {
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  font-weight: 800;
+  color: #94a3b8;
+  min-width: 24px;
+  text-align: left;
+}
+
+.tb-vital-icon.tb-heart {
+  color: #fb7185;
+  font-size: 0.92rem;
 }
 
 /* Top HUD */
